@@ -2,6 +2,7 @@
 import { withBase } from 'vitepress'
 
 const logo = withBase('/logo.svg')
+const heroShot = withBase('/images/dashboard-hero.png')
 const link = (path: string) => withBase(path)
 </script>
 
@@ -50,47 +51,18 @@ const link = (path: string) => withBase(path)
         <div class="ca-window">
           <div class="ca-window-bar">
             <div class="ca-window-dots"><span /><span /><span /></div>
-            <div class="ca-window-title">Chet.QuartzNet.UI · 可视化作业调度</div>
+            <div class="ca-window-title">localhost:5000/quartz-ui</div>
             <div class="ca-window-mode"><span class="ca-mode-dot" />在线运行</div>
           </div>
-          <div class="ca-window-body">
-            <div class="ca-source-pane">
-              <div class="ca-pane-label">集成代码</div>
-              <div class="ca-src">
-                <div class="ca-src-line"><span class="ca-src-num">1</span><span class="ca-src-comment">// Program.cs</span></div>
-                <div class="ca-src-line"><span class="ca-src-num">2</span><span class="ca-src-fn">builder</span>.Services.<span class="ca-src-fn">AddQuartzUI</span>(</div>
-                <div class="ca-src-line"><span class="ca-src-num">3</span>  builder.Configuration);</div>
-                <div class="ca-src-line"><span class="ca-src-num">4</span><span class="ca-src-fn">builder</span>.Services.<span class="ca-src-fn">AddQuartzClassJobs</span>();</div>
-                <div class="ca-src-line"><span class="ca-src-num">5</span> </div>
-                <div class="ca-src-line"><span class="ca-src-num">6</span><span class="ca-src-key">var</span> app = builder.<span class="ca-src-fn">Build</span>();</div>
-                <div class="ca-src-line"><span class="ca-src-num">7</span>app.<span class="ca-src-fn">UseQuartz</span>();</div>
-                <div class="ca-src-line"><span class="ca-src-num">8</span>app.<span class="ca-src-fn">Run</span>();</div>
-                <div class="ca-src-line"><span class="ca-src-num">9</span> </div>
-                <div class="ca-src-line"><span class="ca-src-num">10</span><span class="ca-src-comment">// dotnet run</span></div>
-                <div class="ca-src-line"><span class="ca-src-num">11</span><span class="ca-src-ok">Now listening on: localhost:5000</span></div>
-                <div class="ca-src-line"><span class="ca-src-num">12</span><span class="ca-src-ok">Quartz UI: /quartz-ui</span></div>
-              </div>
-            </div>
-            <div class="ca-render-pane">
-              <div class="ca-pane-label">管理后台</div>
-              <div class="ca-page">
-                <div class="ca-page-crumb">工作台 / 分析页</div>
-                <h3>分析页</h3>
-                <div class="ca-page-meta">Chet.QuartzNet.UI · 今日概览</div>
-                <div class="ca-mini-stats">
-                  <div><strong>42</strong><span>作业总数</span></div>
-                  <div><strong>1,208</strong><span>今日执行</span></div>
-                  <div><strong>3</strong><span>失败次数</span></div>
-                </div>
-                <div class="ca-mini-table">
-                  <div class="ca-mini-row ca-mini-head"><span>作业名称</span><span>分组</span><span>状态</span></div>
-                  <div class="ca-mini-row"><span>data-sync</span><span>DEFAULT</span><span class="ca-tag">运行中</span></div>
-                  <div class="ca-mini-row"><span>report-job</span><span>REPORT</span><span class="ca-tag">正常</span></div>
-                  <div class="ca-mini-row"><span>clean-temp</span><span>SYSTEM</span><span class="ca-tag ca-tag-muted">暂停</span></div>
-                </div>
-              </div>
-            </div>
-          </div>
+          <img
+            class="ca-window-shot"
+            :src="heroShot"
+            alt="Chet.QuartzNet.UI 分析页：作业总览、调度运行态、执行质量、执行趋势、作业健康象限与时段热力图"
+            width="1440"
+            height="888"
+            decoding="async"
+            fetchpriority="high"
+          />
         </div>
       </div>
     </section>

@@ -679,6 +679,7 @@ body:has(.ca-landing) .VPLocalNav {
 
 /* 预览窗口 */
 .ca-hero-preview {
+  --ca-window-width: 880px;
   position: relative;
   z-index: 1;
   padding-top: 58px;
@@ -686,7 +687,7 @@ body:has(.ca-landing) .VPLocalNav {
 }
 
 .ca-window {
-  max-width: 1040px;
+  max-width: var(--ca-window-width);
   margin: 0 auto;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 16px;
@@ -753,180 +754,11 @@ body:has(.ca-landing) .VPLocalNav {
   box-shadow: 0 0 8px rgba(34, 209, 238, 0.7);
 }
 
-.ca-window-body {
-  display: grid;
-  grid-template-columns: 0.92fr 1.08fr;
-  min-height: 380px;
-}
-
-.ca-source-pane {
-  padding: 20px 18px;
-  background: #0b1530;
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
-  overflow: hidden;
-}
-
-.ca-render-pane {
-  padding: 18px;
-  background: #e4ecf7;
-}
-
-.ca-pane-label {
-  margin-bottom: 14px;
-  color: rgba(255, 255, 255, 0.34);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.ca-render-pane .ca-pane-label {
-  color: rgba(78, 115, 223, 0.55);
-}
-
-.ca-src {
-  color: #d8e1f0;
-  font-family: var(--vp-font-family-mono);
-  font-size: 12.5px;
-  line-height: 1.9;
-}
-
-.ca-src-line {
-  white-space: pre;
-}
-
-.ca-src-num {
-  display: inline-block;
-  width: 24px;
-  color: rgba(255, 255, 255, 0.18);
-  user-select: none;
-}
-
-.ca-src-comment {
-  color: #8d9ab2;
-}
-
-.ca-src-key {
-  color: #9fc4ff;
-}
-
-.ca-src-fn {
-  color: #7fb6ff;
-}
-
-.ca-src-str {
-  color: #c3e88d;
-}
-
-.ca-src-ok {
-  color: #7bd88f;
-}
-
-.ca-page {
-  height: 100%;
-  min-height: 344px;
-  padding: 22px 24px;
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 8px 24px rgba(30, 55, 115, 0.12);
-  color: #16233a;
-}
-
-.ca-page-crumb {
-  color: #8492a8;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.ca-page h3 {
-  margin: 8px 0 0;
-  color: #3557c7;
-  font-size: 23px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.ca-page-meta {
-  margin-top: 4px;
-  color: #7a8aa5;
-  font-size: 11.5px;
-}
-
-.ca-mini-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.ca-mini-stats > div {
-  padding: 10px 12px;
-  border: 1px solid #dbe8f8;
-  border-radius: 8px;
-  background: #f7faff;
-}
-
-.ca-mini-stats strong {
+.ca-window-shot {
   display: block;
-  color: #3557c7;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.ca-mini-stats span {
-  display: block;
-  margin-top: 2px;
-  color: #7a8aa5;
-  font-size: 10.5px;
-}
-
-.ca-mini-table {
-  margin-top: 14px;
-  border: 1px solid #dbe8f8;
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.ca-mini-row {
-  display: grid;
-  grid-template-columns: 1.1fr 1.2fr 0.7fr;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-top: 1px solid #e6eefb;
-  color: #4a5a76;
-  font-size: 11.5px;
-}
-
-.ca-mini-row:first-child {
-  border-top: 0;
-}
-
-.ca-mini-head {
-  background: #eff5fd;
-  color: #7a8aa5;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.ca-tag {
-  display: inline-flex;
-  justify-self: start;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #e8f0ff;
-  color: #4e73df;
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.ca-tag-muted {
-  background: #e8eef4;
-  color: #7a8aa5;
+  width: 100%;
+  height: auto;
+  background: #eef3fb;
 }
 
 .ca-float {
@@ -947,12 +779,12 @@ body:has(.ca-landing) .VPLocalNav {
 
 .ca-float-a {
   top: 26px;
-  left: 0;
+  left: max(0px, calc(50% - var(--ca-window-width) / 2 - 40px));
 }
 
 .ca-float-b {
   top: 26px;
-  right: 0;
+  right: max(0px, calc(50% - var(--ca-window-width) / 2 - 40px));
   animation-delay: 1.2s;
 }
 
@@ -1394,22 +1226,13 @@ body:has(.ca-landing) .VPLocalNav {
 }
 
 @media (max-width: 760px) {
-  .ca-window-body {
-    grid-template-columns: 1fr;
-    min-height: 0;
+  .ca-window-bar {
+    height: 38px;
+    padding: 0 12px;
   }
 
-  .ca-source-pane {
-    display: none;
-  }
-
-  .ca-render-pane {
-    padding: 14px;
-  }
-
-  .ca-page {
-    min-height: 0;
-    padding: 20px 18px;
+  .ca-window-title {
+    font-size: 11.5px;
   }
 
   .ca-stats-grid {
@@ -1455,10 +1278,6 @@ body:has(.ca-landing) .VPLocalNav {
 
   .ca-cta-actions .ca-btn {
     flex: 1;
-  }
-
-  .ca-mini-stats {
-    grid-template-columns: 1fr;
   }
 }
 
