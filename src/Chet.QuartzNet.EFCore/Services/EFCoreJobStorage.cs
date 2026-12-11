@@ -1295,24 +1295,25 @@ public class EFCoreJobStorage : IJobStorage
                     ExecutionCount = g.Count(),
                     SuccessCount = g.Count(l => l.Status == LogStatus.Success),
                     FailedCount = g.Count(l => l.Status == LogStatus.Failed),
+                    // 无符合条件的日志时 SQL 聚合返回 NULL，使用可空类型避免 EF 物化时抛异常
                     AvgDuration = g.Where(l =>
                             l.Duration.HasValue
                             && l.Status != LogStatus.Running
                             && l.Status != LogStatus.Interrupted
                         )
-                        .Average(l => (double)l.Duration!.Value),
+                        .Average(l => (double?)l.Duration!.Value),
                     MaxDuration = g.Where(l =>
                             l.Duration.HasValue
                             && l.Status != LogStatus.Running
                             && l.Status != LogStatus.Interrupted
                         )
-                        .Max(l => (double)l.Duration!.Value),
+                        .Max(l => (double?)l.Duration!.Value),
                     MinDuration = g.Where(l =>
                             l.Duration.HasValue
                             && l.Status != LogStatus.Running
                             && l.Status != LogStatus.Interrupted
                         )
-                        .Min(l => (double)l.Duration!.Value),
+                        .Min(l => (double?)l.Duration!.Value),
                     LastExecutionTime = g.Max(l => l.StartTime),
                 })
                 .ToListAsync(cancellationToken);
@@ -1352,9 +1353,9 @@ public class EFCoreJobStorage : IJobStorage
                 {
                     JobName = l.JobName,
                     JobGroup = l.JobGroup,
-                    AvgDuration = Math.Round(l.AvgDuration, 0),
-                    MaxDuration = Math.Round(l.MaxDuration, 0),
-                    MinDuration = Math.Round(l.MinDuration, 0),
+                    AvgDuration = Math.Round(l.AvgDuration ?? 0, 0),
+                    MaxDuration = Math.Round(l.MaxDuration ?? 0, 0),
+                    MinDuration = Math.Round(l.MinDuration ?? 0, 0),
                     ExecutionCount = l.ExecutionCount,
                     SuccessRate = l.ExecutionCount > 0 ? Math.Round((double)l.SuccessCount / l.ExecutionCount * 100, 1) : 0,
                     LastExecutionTime = l.LastExecutionTime,
