@@ -710,6 +710,7 @@
       "testSendSuccess": "测试通知发送成功",
       "testSendFailed": "测试通知发送失败",
       "loadListFailed": "获取通知列表失败",
+      "loadDetailFailed": "加载通知详情失败",
       "getConfigFailed": "获取配置失败",
       "saveConfigSuccess": "配置保存成功",
       "saveConfigFailed": "配置保存失败",

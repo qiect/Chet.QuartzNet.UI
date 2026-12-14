@@ -710,6 +710,7 @@
       "testSendSuccess": "Test notification sent successfully",
       "testSendFailed": "Failed to send test notification",
       "loadListFailed": "Failed to get notification list",
+      "loadDetailFailed": "Failed to load notification detail",
       "getConfigFailed": "Failed to get configuration",
       "saveConfigSuccess": "Configuration saved successfully",
       "saveConfigFailed": "Failed to save configuration",
