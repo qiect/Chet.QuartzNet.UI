@@ -361,8 +361,33 @@ public class QuartzJobService : IQuartzJobService
             {
                 try
                 {
-                    // 检查作业是否已经有触发器
                     var jobKey = new JobKey(jobInfo.JobName, jobInfo.JobGroup);
+
+                    // 禁用作业既不加载，还要清理调度器中可能残留的作业/触发器，
+                    // 否则「存储已禁用但触发器仍在」会继续定时执行
+                    if (!jobInfo.IsEnabled)
+                    {
+                        if (await Scheduler.CheckExists(jobKey, cancellationToken))
+                        {
+                            await TryInterruptJobAsync(jobKey, cancellationToken);
+                            await Scheduler.DeleteJob(jobKey, cancellationToken);
+                            _logger.LogWarn(
+                                "ReloadNormalJobs",
+                                $"作业 {jobInfo.JobGroup}.{jobInfo.JobName} 处于禁用状态，已清理残留调度"
+                            );
+                        }
+                        else
+                        {
+                            _logger.LogInfo(
+                                "ReloadNormalJobs",
+                                "作业 {JobKey} 处于禁用状态，跳过重新加载",
+                                $"{jobInfo.JobGroup}.{jobInfo.JobName}"
+                            );
+                        }
+                        continue;
+                    }
+
+                    // 检查作业是否已经有触发器
                     var triggers = await Scheduler.GetTriggersOfJob(jobKey, cancellationToken);
 
                     if (triggers.Any())
@@ -372,17 +397,6 @@ public class QuartzJobService : IQuartzJobService
                             "作业 {JobKey} 已存在 {TriggerCount} 个触发器，跳过重新加载",
                             $"{jobInfo.JobGroup}.{jobInfo.JobName}",
                             triggers.Count
-                        );
-                        continue;
-                    }
-
-                    // 检查作业是否被禁用，如果是禁用状态，不重新加载
-                    if (!jobInfo.IsEnabled)
-                    {
-                        _logger.LogInfo(
-                            "ReloadNormalJobs",
-                            "作业 {JobKey} 处于禁用状态，跳过重新加载",
-                            $"{jobInfo.JobGroup}.{jobInfo.JobName}"
                         );
                         continue;
                     }
@@ -1218,6 +1232,16 @@ public class QuartzJobService : IQuartzJobService
             if (jobInfo == null)
             {
                 return ApiResponseDto<bool>.ErrorResponse("作业不存在");
+            }
+
+            // 禁用的作业不能被恢复：恢复会重新调度并写回「正常」状态，
+            // 造成「未启用但仍在定时执行」的幽灵调度
+            if (!jobInfo.IsEnabled)
+            {
+                return ApiResponseDto<bool>.ErrorResponse(
+                    "作业未启用，无法恢复，请先启用作业",
+                    "JOB_DISABLED"
+                );
             }
 
             // 调度器已停止：只恢复存储中的状态，启动调度器后会由重新加载流程接管
@@ -2138,6 +2162,16 @@ public class QuartzJobService : IQuartzJobService
         CancellationToken cancellationToken = default
     )
     {
+        // 兜底保护：未启用的作业绝不能进入调度器
+        if (!jobInfo.IsEnabled)
+        {
+            _logger.LogWarn(
+                "ScheduleJob",
+                $"作业 {jobInfo.JobGroup}.{jobInfo.JobName} 未启用，跳过调度"
+            );
+            return;
+        }
+
         // 确定作业类型
         Type jobType;
 

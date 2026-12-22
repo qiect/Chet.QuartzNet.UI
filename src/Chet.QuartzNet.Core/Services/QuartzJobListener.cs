@@ -331,6 +331,18 @@ namespace Chet.QuartzNet.Core.Services
                         cancellationToken
                     );
 
+                    // 未启用的作业不执行：即使存在残留触发器，也在这里拦截并记为跳过
+                    if (jobInfo != null && !jobInfo.IsEnabled)
+                    {
+                        await WriteSkippedLogAsync(
+                            jobStorage,
+                            context,
+                            triggerType,
+                            $"作业未启用，本次执行已跳过 - {context.JobDetail.Key.Group}.{context.JobDetail.Key.Name}",
+                            cancellationToken
+                        );
+                    }
+
                     if (jobInfo != null && jobInfo.Status == JobStatus.Paused)
                     {
                         // 暂停作业不执行：记为「跳过」而不是「失败」，
