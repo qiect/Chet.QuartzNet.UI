@@ -789,6 +789,15 @@
       "jobFailureDesc": "Send notification when task fails or is interrupted",
       "schedulerError": "Scheduler Error",
       "schedulerErrorDesc": "Send notification when Quartz core service fails"
+    },
+    "about": {
+      "title": "About",
+      "appName": "Chet.QuartzNet.UI",
+      "description": "A Quartz.NET-based job scheduling management platform with job management, execution logs, run analytics, and notifications.",
+      "techStack": "Tech Stack",
+      "license": "License",
+      "licenseValue": "MIT",
+      "copyright": "Copyright © {year} Chet. All rights reserved."
     }
   }
 }

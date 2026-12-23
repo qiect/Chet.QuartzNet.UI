@@ -789,6 +789,15 @@
       "jobFailureDesc": "任务报错或异常中断时发送",
       "schedulerError": "调度器系统异常",
       "schedulerErrorDesc": "Quartz 核心服务出现故障时"
+    },
+    "about": {
+      "title": "关于",
+      "appName": "Chet.QuartzNet.UI",
+      "description": "基于 Quartz.NET 的任务调度管理平台，提供作业管理、执行日志、运行分析与通知等能力。",
+      "techStack": "技术栈",
+      "license": "开源许可",
+      "licenseValue": "MIT",
+      "copyright": "Copyright © {year} Chet. All rights reserved."
     }
   }
 }
