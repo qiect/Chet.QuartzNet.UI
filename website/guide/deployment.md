@@ -56,14 +56,14 @@ https://your-domain/quartz-ui
 
 ## 5. 版本升级清单
 
-以 v2.8.1 为例：
+以 v2.8.2 为例：
 
 ```bash
 # 1. 更新主包
-dotnet add package Chet.QuartzNet.UI --version 2.8.1
+dotnet add package Chet.QuartzNet.UI --version 2.8.2
 
 # 2. 同步更新数据库扩展包（重启后自动应用迁移）
-dotnet add package Chet.QuartzNet.EFCore.MySQL --version 2.8.1
+dotnet add package Chet.QuartzNet.EFCore.MySQL --version 2.8.2
 ```
 
 升级前检查：

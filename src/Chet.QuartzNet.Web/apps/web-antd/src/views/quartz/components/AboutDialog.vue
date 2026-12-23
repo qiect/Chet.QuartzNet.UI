@@ -20,7 +20,7 @@ const emit = defineEmits<{
 const techStack = ['Quartz.NET', '.NET', 'Vue 3', 'Ant Design Vue'];
 
 const version = computed(
-  () => import.meta.env.VITE_APP_VERSION || '2.8.1',
+  () => import.meta.env.VITE_APP_VERSION || '2.8.2',
 );
 const year = new Date().getFullYear();
 const logo = `${import.meta.env.BASE_URL}icon.svg`;
