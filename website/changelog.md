@@ -15,8 +15,7 @@ description: Chet.QuartzNet.UI 全部版本更新记录，从 1.1.4 到 2.8.2。
 **安全**
 
 - 管理接口始终强制 JWT 认证。
-- API 作业仅允许公网 HTTP/HTTPS 地址，禁止内网/本地地址、自动重定向与跳过 SSL 校验，并限制响应体大小。
-- PushPlus Token 加密保存，配置页面不再回显明文；修改 `JwtSecret` 后需重新保存 Token。
+- API 作业兼容旧版本，默认允许访问公网与内网私有地址；如需仅允许公网，可将 `QuartzUI:AllowPrivateNetwork` 设为 `false`。始终禁止回环、链路本地/云元数据与保留地址，禁止自动重定向，并限制响应体大小；保留「跳过 SSL 验证」能力，仅建议内网 / 测试环境使用。
 
 **优化**
 
@@ -30,7 +29,7 @@ description: Chet.QuartzNet.UI 全部版本更新记录，从 1.1.4 到 2.8.2。
 - 无数据库结构变更，无需迁移。
 - 已废弃配置项 `EnableJwtAuth`、`RoutePrefix`、`AutoStartScheduler`、`EnableRemoteManagement`、`RemoteManagementPort`、`JobScanInterval` 已移除，请从应用配置中删除。
 - 日志与通知列表接口不再返回正文等大字段，外部调用请改用详情接口。
-- API 作业不再支持内网/本地地址与跳过 SSL 校验。
+- API 作业默认继续支持内网地址（兼容旧版本作业），如仅需公网访问可设置 `QuartzUI:AllowPrivateNetwork=false`；「跳过 SSL 验证」仍可用，仅建议内网 / 测试环境使用。
 
 ## 2.8.1 · 2026-11-26
 

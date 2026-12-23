@@ -174,10 +174,8 @@ const notificationStatusColor = computed(() => {
 
 // 编辑对话框
 const configModalVisible = ref(false);
-const tokenConfigured = ref(false);
 const configForm = reactive<PushPlusConfigDto>({
   token: '',
-  tokenConfigured: false,
   channel: 'wechat',
   template: 'html',
   topic: '',
@@ -594,11 +592,7 @@ watch(locale, () => {
 const handleOpenConfigModal = async () => {
   try {
     const response = await getPushPlusConfig() as any;
-    const data = response?.data || response || {};
-    Object.assign(configForm, data);
-    // 服务端不返回明文 Token，仅返回是否已配置；留空保存时保留原 Token
-    configForm.token = '';
-    tokenConfigured.value = Boolean(data.tokenConfigured || data.token);
+    Object.assign(configForm, response.data || response);
     // 兼容历史配置：模板格式与通知策略缺失时回退为默认值，避免卡片无选中态
     configForm.template = (configForm.template || 'html').toLowerCase();
     if (!configForm.strategy) {
@@ -829,7 +823,7 @@ onMounted(async () => {
           <Row :gutter="16">
             <Col :xs="24" :md="16">
               <Form.Item label="PushPlus Token" name="token"
-                :rules="[{ required: configForm.enable && !tokenConfigured, message: $t('page.quartz.notificationPage.tokenRequired') }]">
+                :rules="[{ required: configForm.enable, message: $t('page.quartz.notificationPage.tokenRequired') }]">
                 <Input.Password v-model:value="configForm.token" :placeholder="$t('page.quartz.notificationPage.tokenPlaceholder')" autocomplete="off" />
               </Form.Item>
             </Col>

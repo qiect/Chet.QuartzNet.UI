@@ -3,11 +3,13 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Chet.QuartzNet.Core.Configuration;
 using Chet.QuartzNet.Core.Consts;
 using Chet.QuartzNet.Core.Helpers;
 using Chet.QuartzNet.Core.Interfaces;
 using Chet.QuartzNet.Models.Entities;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Quartz;
 
 namespace Chet.QuartzNet.Core.Jobs;
@@ -24,27 +26,60 @@ public class ApiJob : IJob
 
     private readonly IJobStorage _jobStorage;
     private readonly ILogger<ApiJob> _logger;
+    private readonly bool _allowPrivateNetwork;
 
-    // 创建一个静态HttpClient实例, 避免频繁创建和销毁。
+    // 静态 HttpClient 按配置复用：默认仅公网，开启 AllowPrivateNetwork 后允许私有网段。
     // 通过 ConnectCallback 在建立连接前再次校验目标 IP，防止 DNS 重绑定绕过校验；
-    // 禁用自动重定向，避免被重定向到内网地址。
-    private static readonly SocketsHttpHandler _handler = new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        ConnectCallback = ConnectSafeAsync,
-    };
+    // 禁用自动重定向，避免被重定向到禁止访问的地址。
+    // 勾选跳过 SSL 验证时使用不校验证书的客户端（仅建议内网/测试环境使用）。
+    private static readonly Lazy<HttpClient> _strictHttpClient = new(() =>
+        CreateHttpClient(allowPrivateNetwork: false)
+    );
+    private static readonly Lazy<HttpClient> _privateHttpClient = new(() =>
+        CreateHttpClient(allowPrivateNetwork: true)
+    );
+    private static readonly Lazy<HttpClient> _strictSslSkipHttpClient = new(() =>
+        CreateHttpClient(allowPrivateNetwork: false, skipSslValidation: true)
+    );
+    private static readonly Lazy<HttpClient> _privateSslSkipHttpClient = new(() =>
+        CreateHttpClient(allowPrivateNetwork: true, skipSslValidation: true)
+    );
 
-    private static readonly HttpClient _httpClient = new HttpClient(_handler)
+    private static HttpClient CreateHttpClient(
+        bool allowPrivateNetwork,
+        bool skipSslValidation = false
+    )
     {
-        // 设置足够大的超时时间，由CancellationTokenSource控制实际超时
-        Timeout = Timeout.InfiniteTimeSpan,
-    };
+        var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            ConnectCallback = (context, cancellationToken) =>
+                ConnectSafeAsync(context, cancellationToken, allowPrivateNetwork),
+        };
+
+        if (skipSslValidation)
+        {
+            handler.SslOptions.RemoteCertificateValidationCallback = (
+                sender,
+                cert,
+                chain,
+                sslPolicyErrors
+            ) => true;
+        }
+
+        return new HttpClient(handler)
+        {
+            // 设置足够大的超时时间，由CancellationTokenSource控制实际超时
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+    }
 
     private static async ValueTask<Stream> ConnectSafeAsync(
         SocketsHttpConnectionContext context,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool allowPrivateNetwork
     )
     {
         var host = context.DnsEndPoint.Host;
@@ -55,9 +90,13 @@ public class ApiJob : IJob
             throw new HttpRequestException($"无法解析API目标主机: {host}");
         }
 
-        if (addresses.Any(ApiUrlValidator.IsBlockedAddress))
+        if (addresses.Any(address => ApiUrlValidator.IsBlockedAddress(address, allowPrivateNetwork)))
         {
-            throw new HttpRequestException("API目标地址不允许指向内网、回环或保留地址");
+            throw new HttpRequestException(
+                allowPrivateNetwork
+                    ? "API目标地址不允许指向回环、链路本地或保留地址"
+                    : "API目标地址不允许指向内网、回环或保留地址"
+            );
         }
 
         Exception? lastException = null;
@@ -86,10 +125,15 @@ public class ApiJob : IJob
         );
     }
 
-    public ApiJob(IJobStorage jobStorage, ILogger<ApiJob> logger)
+    public ApiJob(
+        IJobStorage jobStorage,
+        ILogger<ApiJob> logger,
+        IOptions<QuartzUIOptions> options
+    )
     {
         _jobStorage = jobStorage;
         _logger = logger;
+        _allowPrivateNetwork = options.Value.AllowPrivateNetwork;
     }
 
     public async Task Execute(IJobExecutionContext context)
@@ -161,21 +205,26 @@ public class ApiJob : IJob
                 throw new InvalidOperationException($"不支持的API请求方法: {jobInfo.ApiMethod}");
             }
 
-            // 执行前再次校验目标地址，拒绝内网/回环/保留地址与非法 URL
+            // 执行前再次校验目标地址，拒绝禁止访问的地址与非法 URL
             var urlValidation = await ApiUrlValidator.ValidateAsync(
                 jobInfo.JobClassOrApi,
-                context.CancellationToken
+                context.CancellationToken,
+                _allowPrivateNetwork
             );
             if (!urlValidation.Success)
             {
                 throw new InvalidOperationException(urlValidation.Error);
             }
 
-            if (jobInfo.SkipSslValidation)
+            var skipSslValidation =
+                jobInfo.SkipSslValidation
+                && jobInfo.JobClassOrApi.Trim()
+                    .StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            if (skipSslValidation)
             {
                 _logger.LogWarn(
                     "执行API作业",
-                    $"作业配置了跳过SSL验证，但出于安全考虑已忽略，仍强制校验证书: {jobGroup}.{jobName}"
+                    $"作业配置了跳过SSL验证，本次请求不校验服务器证书: {jobGroup}.{jobName}"
                 );
             }
 
@@ -255,7 +304,14 @@ public class ApiJob : IJob
             );
 
             // 发送请求
-            using var response = await _httpClient.SendAsync(request, linkedCts.Token);
+            var httpClient = (_allowPrivateNetwork, skipSslValidation) switch
+            {
+                (true, true) => _privateSslSkipHttpClient.Value,
+                (true, false) => _privateHttpClient.Value,
+                (false, true) => _strictSslSkipHttpClient.Value,
+                (false, false) => _strictHttpClient.Value,
+            };
+            using var response = await httpClient.SendAsync(request, linkedCts.Token);
 
             // 检查响应状态码
             response.EnsureSuccessStatusCode();

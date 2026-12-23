@@ -40,7 +40,7 @@ description: "基于 PushPlus 配置作业失败、成功与调度器异常通�
 | 配置项 | 说明 |
 | ------ | ---- |
 | 启用通知 | 通知功能总开关，关闭后所有策略都不生效 |
-| Token | PushPlus 个人 Token，首次启用必填；保存时加密且不回显，已配置后留空保存保留原 Token |
+| Token | PushPlus 个人 Token，必填 |
 | 推送渠道 | 见 3.2 |
 | 消息模板 | `html` / `markdown` / `txt` / `json` |
 | 业务主题（Topic） | 群组编码，填写后推送到群组；不填则发给个人 |
@@ -72,8 +72,6 @@ description: "基于 PushPlus 配置作业失败、成功与调度器异常通�
 ::: warning
 `Topic` 与 `To` 不建议同时使用，`Topic` 优先级更高。需要精确推送给某个人时，请清空 `Topic`。
 :::
-
-Token 落盘前使用 AES-GCM 加密（密钥由 `JwtSecret` 派生），接口与页面均不返回明文；修改 `JwtSecret` 后需要重新保存 Token。
 
 ## 4. 消息模板
 

@@ -77,6 +77,14 @@ public class QuartzUIOptions
     public int ThreadPoolSize { get; set; } = 10;
 
     /// <summary>
+    /// 是否允许 API 作业访问私有网络地址（如 10.0.0.0/8、172.16.0.0/12、192.168.0.0/16、IPv6 ULA）
+    /// 及 .local/.internal 主机名。默认 true 以兼容旧版本创建的内网 API 作业；
+    /// 如应用仅需访问公网接口，建议设为 false。无论该配置如何，回环、链路本地（含云元数据地址）、
+    /// 组播与保留地址始终禁止访问。
+    /// </summary>
+    public bool AllowPrivateNetwork { get; set; } = true;
+
+    /// <summary>
     /// 数据库提供程序，默认为 SqlServer
     /// </summary>
     public DatabaseProvider DatabaseProvider { get; set; } = DatabaseProvider.SqlServer;

@@ -28,7 +28,7 @@ description: 基于 PushPlus 配置多渠道通知：微信、企业微信、Web
 | 配置项 | 说明 | 示例 |
 | --- | --- | --- |
 | 启用通知 | 通知功能总开关 | 开启 |
-| Token | PushPlus 个人 Token，保存时加密，读取不回显；已配置后留空保存表示沿用原 Token | `abcdef123456...` |
+| Token | PushPlus 个人 Token | `abcdef123456...` |
 | 推送渠道 | 消息推送渠道 | `wechat` |
 | 消息模板 | HTML / Markdown / 纯文本 / JSON | `markdown` |
 | 主题 | 通知主题（可选） | `Quartz 通知` |
@@ -42,10 +42,6 @@ description: 基于 PushPlus 配置多渠道通知：微信、企业微信、Web
 | 调度器异常时发送 | 调度器异常是否通知 | 开启 |
 
 建议至少开启「失败」与「调度器异常」两类，成功通知按需开启以免打扰。
-
-::: tip Token 安全与保存规则
-Token 落盘前会使用 AES-GCM 加密（密钥由 `JwtSecret` 派生），页面不会回显明文。首次启用通知时必须填写 Token；已经配置过 Token 时，输入框留空保存会保留原 Token。修改 `JwtSecret` 后原 Token 将无法解密，需要重新保存一次 Token。
-:::
 
 ## 4. 四种模板
 

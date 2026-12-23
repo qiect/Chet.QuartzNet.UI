@@ -1,15 +1,11 @@
 using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Chet.QuartzNet.Core.Configuration;
 using Chet.QuartzNet.Core.Helpers;
 using Chet.QuartzNet.Core.Interfaces;
 using Chet.QuartzNet.Models.DTOs;
 using Chet.QuartzNet.Models.Entities;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Chet.QuartzNet.Core.Services;
 
@@ -20,7 +16,6 @@ public class PushPlusNotificationService : INotificationService
 {
     private const string PushPlusApiUrl = "https://www.pushplus.plus/send";
     private const string PushPlusConfigKey = "PushPlusConfig";
-    private const string EncryptedTokenPrefix = "enc:v1:";
     private const string PushPlusHttpClientName = "PushPlus";
 
     /// <summary>
@@ -41,25 +36,21 @@ public class PushPlusNotificationService : INotificationService
     private readonly IJobStorage _jobStorage;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<PushPlusNotificationService> _logger;
-    private readonly string _tokenProtectionSecret;
 
     /// <summary>
     /// 构造函数
     /// </summary>
     /// <param name="jobStorage">作业存储服务</param>
     /// <param name="httpClientFactory">HTTP客户端工厂</param>
-    /// <param name="options">QuartzUI配置选项</param>
     /// <param name="logger">日志记录器</param>
     public PushPlusNotificationService(
         IJobStorage jobStorage,
         IHttpClientFactory httpClientFactory,
-        IOptions<QuartzUIOptions> options,
         ILogger<PushPlusNotificationService> logger
     )
     {
         _jobStorage = jobStorage;
         _httpClientFactory = httpClientFactory;
-        _tokenProtectionSecret = options.Value.JwtSecret ?? string.Empty;
         _logger = logger;
     }
 
@@ -390,12 +381,6 @@ public class PushPlusNotificationService : INotificationService
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
             );
 
-            if (config != null)
-            {
-                config.Token = DecryptToken(config.Token);
-                config.TokenConfigured = !string.IsNullOrWhiteSpace(config.Token);
-            }
-
             return config
                 ?? new PushPlusConfigDto
                 {
@@ -438,38 +423,9 @@ public class PushPlusNotificationService : INotificationService
     {
         try
         {
-            // 获取现有配置（内部方法返回已解密 Token），用于在“留空”时保留原 Token
-            var existingConfig = await GetPushPlusConfigAsync(cancellationToken);
-            var effectiveToken = config.Token?.Trim() ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(effectiveToken))
-            {
-                effectiveToken = existingConfig.Token;
-            }
-
-            if (config.Enable && string.IsNullOrWhiteSpace(effectiveToken))
-            {
-                _logger.LogWarn("SavePushPlusConfig", "启用PushPlus时必须配置Token");
-                return false;
-            }
-
-            // 落盘前对 Token 加密，避免明文出现在配置文件/数据库中
-            var storedConfig = new PushPlusConfigDto
-            {
-                Token = EncryptToken(effectiveToken),
-                Channel = config.Channel ?? "wechat",
-                Template = config.Template ?? "html",
-                Topic = config.Topic ?? string.Empty,
-                Option = config.Option ?? string.Empty,
-                To = config.To ?? string.Empty,
-                CallbackUrl = config.CallbackUrl ?? string.Empty,
-                Timestamp = config.Timestamp,
-                Enable = config.Enable,
-                Strategy = config.Strategy ?? new NotificationStrategyDto(),
-            };
-
             // 序列化配置
             var configJson = JsonSerializer.Serialize(
-                storedConfig,
+                config,
                 new JsonSerializerOptions
                 {
                     WriteIndented = true,
@@ -493,77 +449,6 @@ public class PushPlusNotificationService : INotificationService
         {
             _logger.LogFailure("SavePushPlusConfig", ex);
             return false;
-        }
-    }
-
-    /// <summary>
-    /// 加密 PushPlus Token
-    /// </summary>
-    private string EncryptToken(string token)
-    {
-        if (string.IsNullOrEmpty(token) || token.StartsWith(EncryptedTokenPrefix, StringComparison.Ordinal))
-        {
-            return token;
-        }
-
-        var key = SHA256.HashData(
-            Encoding.UTF8.GetBytes("Chet.QuartzNet.PushPlusToken:" + _tokenProtectionSecret)
-        );
-        var nonce = RandomNumberGenerator.GetBytes(12);
-        var plaintext = Encoding.UTF8.GetBytes(token);
-        var ciphertext = new byte[plaintext.Length];
-        var tag = new byte[16];
-
-        using var aes = new AesGcm(key, 16);
-        aes.Encrypt(nonce, plaintext, ciphertext, tag);
-
-        var payload = new byte[nonce.Length + tag.Length + ciphertext.Length];
-        Buffer.BlockCopy(nonce, 0, payload, 0, nonce.Length);
-        Buffer.BlockCopy(tag, 0, payload, nonce.Length, tag.Length);
-        Buffer.BlockCopy(ciphertext, 0, payload, nonce.Length + tag.Length, ciphertext.Length);
-
-        return EncryptedTokenPrefix + Convert.ToBase64String(payload);
-    }
-
-    /// <summary>
-    /// 解密 PushPlus Token；兼容历史明文配置
-    /// </summary>
-    private string DecryptToken(string? token)
-    {
-        if (string.IsNullOrEmpty(token))
-        {
-            return string.Empty;
-        }
-
-        if (!token.StartsWith(EncryptedTokenPrefix, StringComparison.Ordinal))
-        {
-            return token;
-        }
-
-        try
-        {
-            var payload = Convert.FromBase64String(token.Substring(EncryptedTokenPrefix.Length));
-            if (payload.Length < 28)
-            {
-                throw new InvalidOperationException("Token密文格式错误");
-            }
-
-            var key = SHA256.HashData(
-                Encoding.UTF8.GetBytes("Chet.QuartzNet.PushPlusToken:" + _tokenProtectionSecret)
-            );
-            var nonce = payload.AsSpan(0, 12);
-            var tag = payload.AsSpan(12, 16);
-            var ciphertext = payload.AsSpan(28);
-            var plaintext = new byte[ciphertext.Length];
-
-            using var aes = new AesGcm(key, 16);
-            aes.Decrypt(nonce, ciphertext, tag, plaintext);
-            return Encoding.UTF8.GetString(plaintext);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogFailure("解密PushPlus Token失败，请重新保存Token", ex);
-            return string.Empty;
         }
     }
 

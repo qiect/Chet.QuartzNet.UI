@@ -80,13 +80,14 @@ var data = context.JobDetail.JobDataMap.GetJobData<OrderSyncParam>();
 
 | 字段 | 说明 |
 | --- | --- |
-| API 地址 | 必填，绝对地址，仅支持 http / https，且必须解析到公网地址（禁止内网、回环与保留地址，URL 不允许携带账号密码） |
+| API 地址 | 必填，绝对地址，仅支持 http / https；默认允许公网与内网私有地址（禁止回环、链路本地/云元数据与保留地址，URL 不允许携带账号密码）；如需仅允许公网，可设置 `QuartzUI:AllowPrivateNetwork` 为 `false` |
 | 请求方法 | GET / POST / PUT / DELETE / PATCH |
 | 超时（秒） | 1–99999，默认 60 |
+| 跳过 SSL 验证 | 开启后不校验服务器证书（仅对 https 地址生效），仅建议内网 / 测试环境使用 |
 | API 请求头 | Key-Value 编辑器，支持常用请求头下拉 |
 | API 请求体 | JSON，GET 请求会提示通常不需要请求体 |
 
-API 作业始终强制校验 TLS 证书，不支持关闭证书验证；请求不会自动跟随重定向，响应体大小限制为 1 MB。
+API 作业默认强制校验 TLS 证书，勾选「跳过 SSL 验证」后不再校验；请求不会自动跟随重定向，响应体大小限制为 1 MB。默认支持内网地址，但仍禁止回环与链路本地/云元数据地址；如仅需公网访问，可将 `AllowPrivateNetwork` 设为 `false`。
 
 ![API 请求头编辑器](/images/job-api-headers.png)
 

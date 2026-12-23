@@ -737,7 +737,7 @@ public class QuartzJobService : IQuartzJobService
                 return ApiResponseDto<bool>.ErrorResponse("无效的作业类型");
             }
 
-            // API 作业安全校验（目标地址、请求方法、禁止跳过 SSL 校验）
+            // API 作业安全校验（目标地址、请求方法）
             var apiValidation = await ValidateApiJobConfigurationAsync(jobDto, cancellationToken);
             if (apiValidation != null)
             {
@@ -879,7 +879,7 @@ public class QuartzJobService : IQuartzJobService
                 return ApiResponseDto<bool>.ErrorResponse("无效的作业类型");
             }
 
-            // API 作业安全校验（目标地址、请求方法、禁止跳过 SSL 校验）
+            // API 作业安全校验（目标地址、请求方法）
             var apiValidation = await ValidateApiJobConfigurationAsync(jobDto, cancellationToken);
             if (apiValidation != null)
             {
@@ -2132,13 +2132,6 @@ public class QuartzJobService : IQuartzJobService
             return null;
         }
 
-        if (jobDto.SkipSslValidation)
-        {
-            return ApiResponseDto<bool>.ErrorResponse(
-                "出于安全考虑，API 作业不再支持跳过 SSL 证书验证"
-            );
-        }
-
         if (!ApiUrlValidator.IsAllowedMethod(jobDto.ApiMethod))
         {
             return ApiResponseDto<bool>.ErrorResponse(
@@ -2148,7 +2141,8 @@ public class QuartzJobService : IQuartzJobService
 
         var validation = await ApiUrlValidator.ValidateAsync(
             jobDto.JobClassOrApi,
-            cancellationToken
+            cancellationToken,
+            _options.AllowPrivateNetwork
         );
         if (!validation.Success)
         {
@@ -2718,9 +2712,6 @@ public class QuartzJobService : IQuartzJobService
         try
         {
             var config = await _notificationService.GetPushPlusConfigAsync(cancellationToken);
-            // 对外不返回明文 Token，仅告知是否已配置
-            config.TokenConfigured = !string.IsNullOrWhiteSpace(config.Token);
-            config.Token = string.Empty;
             return ApiResponseDto<PushPlusConfigDto>.SuccessResponse(
                 config,
                 "获取PushPlus配置成功"

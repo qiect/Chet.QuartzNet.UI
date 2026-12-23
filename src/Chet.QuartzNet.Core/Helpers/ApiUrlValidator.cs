@@ -5,7 +5,8 @@ namespace Chet.QuartzNet.Core.Helpers;
 
 /// <summary>
 /// API 作业目标地址与请求方法校验。
-/// 通过协议、主机名、DNS 解析结果与 IP 网段检查，阻止访问本机、内网与保留地址。
+/// 通过协议、主机名、DNS 解析结果与 IP 网段检查，阻止访问本机、内网与保留地址；
+/// 可通过 allowPrivateNetwork 显式允许私有网络地址（仍禁止回环、链路本地/云元数据与保留地址）。
 /// </summary>
 public static class ApiUrlValidator
 {
@@ -31,7 +32,12 @@ public static class ApiUrlValidator
     /// <summary>
     /// 校验 API URL 的基本格式（不发起 DNS 查询）
     /// </summary>
-    public static bool TryValidateSyntax(string? url, out Uri? uri, out string error)
+    public static bool TryValidateSyntax(
+        string? url,
+        out Uri? uri,
+        out string error,
+        bool allowPrivateNetwork = false
+    )
     {
         uri = null;
         error = string.Empty;
@@ -68,8 +74,18 @@ public static class ApiUrlValidator
         if (
             host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
             || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            error = "API URL不允许指向本机";
+            return false;
+        }
+
+        if (
+            !allowPrivateNetwork
+            && (
+                host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase)
+            )
         )
         {
             error = "API URL不允许指向本地或内网主机";
@@ -81,14 +97,15 @@ public static class ApiUrlValidator
     }
 
     /// <summary>
-    /// 校验 API URL 并检查其 DNS 解析结果是否为可访问的公网地址
+    /// 校验 API URL 并检查其 DNS 解析结果是否为可访问地址
     /// </summary>
     public static async Task<(bool Success, string Error)> ValidateAsync(
         string? url,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        bool allowPrivateNetwork = false
     )
     {
-        if (!TryValidateSyntax(url, out var uri, out var error))
+        if (!TryValidateSyntax(url, out var uri, out var error, allowPrivateNetwork))
         {
             return (false, error);
         }
@@ -101,9 +118,14 @@ public static class ApiUrlValidator
                 return (false, "无法解析API目标主机");
             }
 
-            if (addresses.Any(IsBlockedAddress))
+            if (addresses.Any(address => IsBlockedAddress(address, allowPrivateNetwork)))
             {
-                return (false, "API URL不允许指向内网、回环、链路本地或保留地址");
+                return (
+                    false,
+                    allowPrivateNetwork
+                        ? "API URL不允许指向回环、链路本地或保留地址"
+                        : "API URL不允许指向内网、回环、链路本地或保留地址"
+                );
             }
 
             return (true, string.Empty);
@@ -136,9 +158,11 @@ public static class ApiUrlValidator
     }
 
     /// <summary>
-    /// 判断 IP 地址是否属于本机、内网、链路本地、组播或文档/保留地址
+    /// 判断 IP 地址是否属于禁止访问的地址。
+    /// allowPrivateNetwork 为 true 时允许私有网段（RFC1918、CGNAT、IPv6 ULA），
+    /// 但回环、链路本地（含云元数据地址）、组播与保留地址始终禁止。
     /// </summary>
-    public static bool IsBlockedAddress(IPAddress address)
+    public static bool IsBlockedAddress(IPAddress address, bool allowPrivateNetwork = false)
     {
         if (address.IsIPv4MappedToIPv6)
         {
@@ -148,7 +172,7 @@ public static class ApiUrlValidator
         if (address.AddressFamily == AddressFamily.InterNetwork)
         {
             var b = address.GetAddressBytes();
-            if (b[0] == 0 || b[0] == 10 || b[0] == 127)
+            if (b[0] == 0 || b[0] == 127)
             {
                 return true;
             }
@@ -156,17 +180,21 @@ public static class ApiUrlValidator
             {
                 return true;
             }
+            if (b[0] == 10)
+            {
+                return !allowPrivateNetwork;
+            }
             if (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
             {
-                return true;
+                return !allowPrivateNetwork;
             }
             if (b[0] == 192 && b[1] == 168)
             {
-                return true;
+                return !allowPrivateNetwork;
             }
             if (b[0] == 100 && b[1] >= 64 && b[1] <= 127)
             {
-                return true;
+                return !allowPrivateNetwork;
             }
             if (b[0] == 192 && b[1] == 0 && (b[2] == 0 || b[2] == 2))
             {
@@ -219,13 +247,13 @@ public static class ApiUrlValidator
         }
         if (firstTwelveZero)
         {
-            return IsBlockedAddress(new IPAddress(bytes[12..16]));
+            return IsBlockedAddress(new IPAddress(bytes[12..16]), allowPrivateNetwork);
         }
 
         // fc00::/7（唯一本地地址）
         if ((bytes[0] & 0xFE) == 0xFC)
         {
-            return true;
+            return !allowPrivateNetwork;
         }
 
         // 2001:db8::/32（文档示例地址）
