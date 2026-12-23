@@ -804,7 +804,7 @@ do {
 - 作为 **源** 的文件目录：迁移开始前（`Backup` 阶段）自动备份。
 - 作为 **目标** 的文件目录：`Replace` 模式清空前自动备份。
 - 备份位置：`{文件存储目录}/Backup/migration_yyyyMMdd_HHmmss/`
-- 备份内容：目录下的数据文件（`jobs.json`、`logs.json`、`setting.json`、`notification.json`）。
+- 备份内容：目录下的数据文件（`jobs.json`、`logs.json`、`logs.journal.jsonl`、`setting.json`、`notification.json`）。
 
 示例：
 
@@ -812,12 +812,14 @@ do {
 App_Data/QuartzJobs/
 ├─ jobs.json
 ├─ logs.json
+├─ logs.journal.jsonl
 ├─ setting.json
 ├─ notification.json
 └─ Backup/
    └─ migration_20261103_150210/
       ├─ jobs.json
       ├─ logs.json
+      ├─ logs.journal.jsonl
       ├─ setting.json
       └─ notification.json
 ```
@@ -918,7 +920,7 @@ App_Data/QuartzJobs/
 
 可能原因：
 
-- 调度器未启动（`AutoStartScheduler = false`）。
+- 调度器未启动。
 - 使用远程管理，当前实例无法直接操作调度器。
 
 该问题只产生告警，不阻塞迁移。迁移期间请避免在页面手工修改作业。

@@ -33,7 +33,7 @@ const link = (path: string) => withBase(path)
         <div class="ca-hero-meta">
           <span>.NET 8 / .NET 10</span>
           <i />
-          <span>Quartz.Net 3.15</span>
+          <span>Quartz.Net 3.22</span>
           <i />
           <a href="https://www.nuget.org/packages/Chet.QuartzNet.UI" target="_blank" rel="noreferrer">
             NuGet 包 →
@@ -188,7 +188,7 @@ const link = (path: string) => withBase(path)
               </svg>
             </div>
             <h3>多渠道通知<span>→</span></h3>
-            <p>基于 PushPlus，微信、企业微信、钉钉、邮件多渠道触达，支持三种模板。</p>
+            <p>基于 PushPlus，微信、企业微信、Webhook、邮件多渠道触达，支持四种模板。</p>
           </a>
           <a class="ca-feature" :href="link('/guide/dependency')">
             <div class="ca-feature-icon">

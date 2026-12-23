@@ -26,7 +26,7 @@ description: 通知管理配置 PushPlus 渠道、模板与策略，并查看作
 | 配置项 | 说明 |
 | --- | --- |
 | 服务启用状态 | 总开关，关闭后不发送任何通知 |
-| Token | PushPlus 个人 Token，必填 |
+| Token | PushPlus 个人 Token，首次启用必填；保存时加密且不回显，已配置后留空保存保留原 Token |
 | 推送渠道 | 微信公众号、企业微信、Webhook、邮件、短信、语音、浏览器扩展、App |
 | 消息模板 | HTML / Markdown / TXT / JSON |
 
@@ -39,6 +39,8 @@ description: 通知管理配置 PushPlus 渠道、模板与策略，并查看作
 | 接收人（To） | wechat、cp | 好友令牌或企业微信用户 id，多人用逗号分隔 |
 
 `Topic` 与 `To` 不建议同时使用，`Topic` 优先级更高。选择 webhook 等渠道时，`Option` 为空会阻止保存。
+
+> Token 加密保存在设置中，加密密钥由 `JwtSecret` 派生；修改 `JwtSecret` 后需要重新保存 Token。
 
 ### 2.3 高级配置
 

@@ -1,12 +1,12 @@
 ---
-description: 基于 PushPlus 配置多渠道通知：微信、企业微信、钉钉、邮件，支持三种模板与通知策略。
+description: 基于 PushPlus 配置多渠道通知：微信、企业微信、Webhook、邮件，支持四种模板与通知策略。
 ---
 
 # 通知配置
 
 ## 1. 功能概述
 
-通知功能基于 **PushPlus** 服务，在作业执行成功、失败或调度器异常时推送消息。PushPlus 聚合了微信、企业微信、钉钉、邮件、短信等多种渠道。
+通知功能基于 **PushPlus** 服务，在作业执行成功、失败或调度器异常时推送消息。PushPlus 聚合了微信、企业微信、Webhook、邮件、短信、语音等多种渠道。
 
 支持两类通知：
 
@@ -28,7 +28,7 @@ description: 基于 PushPlus 配置多渠道通知：微信、企业微信、钉
 | 配置项 | 说明 | 示例 |
 | --- | --- | --- |
 | 启用通知 | 通知功能总开关 | 开启 |
-| Token | PushPlus 个人 Token | `abcdef123456...` |
+| Token | PushPlus 个人 Token，保存时加密，读取不回显；已配置后留空保存表示沿用原 Token | `abcdef123456...` |
 | 推送渠道 | 消息推送渠道 | `wechat` |
 | 消息模板 | HTML / Markdown / 纯文本 / JSON | `markdown` |
 | 主题 | 通知主题（可选） | `Quartz 通知` |
@@ -43,7 +43,11 @@ description: 基于 PushPlus 配置多渠道通知：微信、企业微信、钉
 
 建议至少开启「失败」与「调度器异常」两类，成功通知按需开启以免打扰。
 
-## 4. 三种模板
+::: tip Token 安全与保存规则
+Token 落盘前会使用 AES-GCM 加密（密钥由 `JwtSecret` 派生），页面不会回显明文。首次启用通知时必须填写 Token；已经配置过 Token 时，输入框留空保存会保留原 Token。修改 `JwtSecret` 后原 Token 将无法解密，需要重新保存一次 Token。
+:::
+
+## 4. 四种模板
 
 ### HTML 模板
 
@@ -91,6 +95,21 @@ description: 基于 PushPlus 配置多渠道通知：微信、企业微信、钉
 此消息由 Chet.QuartzNet.UI 调度系统自动发送，请勿回复。
 ```
 
+### JSON 模板
+
+适合对接下游系统或自动化流程：
+
+```json
+{
+  "eventType": "jobExecution",
+  "jobName": "order-sync",
+  "jobGroup": "DEFAULT",
+  "status": "failed",
+  "statusText": "失败",
+  "executionTime": "2026-11-17 10:00:00"
+}
+```
+
 ## 5. 测试通知
 
 配置完成后点击「发送测试通知」，确认能收到消息。若发送失败：
@@ -117,4 +136,4 @@ description: 基于 PushPlus 配置多渠道通知：微信、企业微信、钉
 2. 微信渠道推荐 HTML 或 Markdown 模板；
 3. 每次修改配置后发送测试通知；
 4. 定期清理通知历史，避免数据无限增长；
-5. 对关键作业单独配置通知策略，减少无关噪声。
+5. 成功通知按需开启（通知策略为系统级配置，不支持按作业单独设置），减少无关噪声。

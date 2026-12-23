@@ -13,7 +13,7 @@ Chet.QuartzNet.UI 读取宿主应用的 ASP.NET Core 配置系统，因此可以
 - 环境变量
 - 命令行参数
 
-所有配置集中在 `QuartzUI` 节下；数据库连接字符串放在 `ConnectionStrings` 节。
+所有配置集中在 `QuartzUI` 节下；数据库连接字符串放在 `ConnectionStrings` 节。后加载的配置源覆盖先加载的，优先级从低到高为：`appsettings.json` → `appsettings.{Environment}.json` → 环境变量 → 命令行参数。
 
 ## 2. 最小配置
 
@@ -37,14 +37,16 @@ Chet.QuartzNet.UI 读取宿主应用的 ASP.NET Core 配置系统，因此可以
 | 配置项 | 类型 | 说明 |
 | --- | --- | --- |
 | `JwtSecret` | string | JWT 签名密钥，生产环境务必替换 |
-| `JwtExpiresInMinutes` | int | Token 有效期（分钟），默认 360 |
-| `JwtIssuer` | string | JWT 签发者 |
-| `JwtAudience` | string | JWT 接收方 |
-| `UserName` | string | 登录用户名 |
-| `Password` | string | 登录密码 |
+| `JwtExpiresInMinutes` | int | Token 有效期（分钟），默认 30 |
+| `JwtIssuer` | string | JWT 签发者，默认 `Chet` |
+| `JwtAudience` | string | JWT 接收方，默认 `Chet.QuartzNet.UI` |
+| `UserName` | string | 登录用户名，默认 `Admin` |
+| `Password` | string | 登录密码，默认 `123456` |
 
 ::: warning 安全提示
 内置认证是单账号的轻量方案，用于保护管理界面，不等同于完整的用户体系。若需要多用户、角色、审计等能力，应在网关或宿主应用中接入统一的身份认证。
+
+`JwtSecret` 还用于派生 PushPlus Token 的加密密钥；修改 `JwtSecret` 后，需要重新保存 PushPlus Token。
 :::
 
 ### 3.2 存储
@@ -52,8 +54,14 @@ Chet.QuartzNet.UI 读取宿主应用的 ASP.NET Core 配置系统，因此可以
 | 配置项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `StorageType` | string | `File` | 存储类型：`File` / `Database` |
-| `DatabaseProvider` | string | 空 | 数据库提供程序：`mysql`、`postgresql`、`sqlserver`、`sqlite` |
+| `DatabaseProvider` | string | `SqlServer` | 数据库提供程序：`mysql`、`postgresql`、`sqlserver`、`sqlite` |
 | `FileStoragePath` | string | `App_Data/QuartzJobs` | 文件存储目录；数据库模式下仍作为文件迁移的默认路径 |
+| `EnableFileBackup` | bool | `true` | 是否启用文件存储自动备份 |
+| `FileBackupPath` | string | `App_Data/QuartzJobs/Backup` | 文件备份目录 |
+| `MaxBackupFiles` | int | `10` | 最大备份文件数 |
+| `BackupIntervalSeconds` | int | `300` | 备份最小间隔（秒），小于等于 0 表示每次保存都备份 |
+| `SchedulerName` | string | `QuartzUI_Scheduler` | 调度器名称 |
+| `ThreadPoolSize` | int | `10` | Quartz 线程池大小 |
 
 数据库存储还需要：
 

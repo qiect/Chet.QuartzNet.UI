@@ -80,12 +80,13 @@ var data = context.JobDetail.JobDataMap.GetJobData<OrderSyncParam>();
 
 | 字段 | 说明 |
 | --- | --- |
-| API 地址 | 必填，绝对地址，仅支持 http / https |
+| API 地址 | 必填，绝对地址，仅支持 http / https，且必须解析到公网地址（禁止内网、回环与保留地址，URL 不允许携带账号密码） |
 | 请求方法 | GET / POST / PUT / DELETE / PATCH |
 | 超时（秒） | 1–99999，默认 60 |
-| 跳过 SSL 验证 | 建议只在开发 / 测试环境使用 |
 | API 请求头 | Key-Value 编辑器，支持常用请求头下拉 |
 | API 请求体 | JSON，GET 请求会提示通常不需要请求体 |
+
+API 作业始终强制校验 TLS 证书，不支持关闭证书验证；请求不会自动跟随重定向，响应体大小限制为 1 MB。
 
 ![API 请求头编辑器](/images/job-api-headers.png)
 
@@ -94,7 +95,7 @@ var data = context.JobDetail.JobDataMap.GetJobData<OrderSyncParam>();
 | 字段 | 说明 |
 | --- | --- |
 | 描述 | ≤500 字符，建议写清业务含义与负责人 |
-| 是否启用 | 关闭后不参与调度，配置与日志保留 |
+| 是否启用 | 关闭后不参与调度，配置与日志保留；需重新启用后才能恢复调度 |
 
 ## 3. 调度配置说明
 
@@ -156,8 +157,8 @@ var data = context.JobDetail.JobDataMap.GetJobData<OrderSyncParam>();
 | --- | --- |
 | 编辑 | 修改 Cron、重试、并发、依赖与作业配置 |
 | 复制 | 以现有配置创建副本，名称与分组加 `_Copy` |
-| 立即执行 | 手动触发一次，忽略暂停状态与依赖校验 |
-| 停止 / 恢复 | 暂停或恢复该作业的触发器 |
+| 立即执行 | 手动触发一次，忽略暂停状态与依赖校验；API 作业禁用时会被拒绝执行 |
+| 停止 / 恢复 | 暂停或恢复该作业的触发器；禁用状态的作业无法恢复，需先启用 |
 | 删除 | 删除作业与关联日志，执行中的实例会被中断 |
 
 「立即执行」只表示触发请求已提交，结果需到日志页查看。

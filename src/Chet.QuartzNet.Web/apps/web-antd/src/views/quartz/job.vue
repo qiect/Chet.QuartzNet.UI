@@ -813,7 +813,7 @@ const handleCopyJob = async (job: QuartzJobResponseDto) => {
       apiTimeout: response.data?.apiTimeout || 60,
       retryCount: response.data?.retryCount ?? 0,
       retryIntervalSeconds: response.data?.retryIntervalSeconds ?? 30,
-      skipSslValidation: response.data?.skipSslValidation || false,
+      skipSslValidation: false,
       disallowConcurrentExecution: response.data?.disallowConcurrentExecution || false,
       rerunOnRecovery: response.data?.rerunOnRecovery ?? null,
       dependencies: response.data?.dependencies || [],
@@ -871,7 +871,7 @@ const handleEdit = async (job: QuartzJobResponseDto) => {
       apiTimeout: response.data?.apiTimeout || 60,
       retryCount: response.data?.retryCount ?? 0,
       retryIntervalSeconds: response.data?.retryIntervalSeconds ?? 30,
-      skipSslValidation: response.data?.skipSslValidation || false,
+      skipSslValidation: false,
       disallowConcurrentExecution: response.data?.disallowConcurrentExecution || false,
       rerunOnRecovery: response.data?.rerunOnRecovery ?? null,
       dependencies: response.data?.dependencies || [],
@@ -923,7 +923,7 @@ const handleSave = async () => {
       apiTimeout: editForm.apiTimeout,
       retryCount: editForm.retryCount ?? 0,
       retryIntervalSeconds: editForm.retryIntervalSeconds ?? 30,
-      skipSslValidation: editForm.skipSslValidation,
+      skipSslValidation: false,
       disallowConcurrentExecution: editForm.disallowConcurrentExecution,
       rerunOnRecovery: editForm.rerunOnRecovery ?? null,
       dependencies: editForm.dependencies,
@@ -1095,7 +1095,7 @@ const handleToggleEnabled = (job: QuartzJobResponseDto, checked: boolean) => {
           apiTimeout: job.apiTimeout,
           retryCount: job.retryCount,
           retryIntervalSeconds: job.retryIntervalSeconds,
-          skipSslValidation: job.skipSslValidation,
+          skipSslValidation: false,
           disallowConcurrentExecution: job.disallowConcurrentExecution,
           // 后端按整条配置覆盖，漏传会被重置为「跟随全局」，这里必须带回原值
           rerunOnRecovery: job.rerunOnRecovery,
@@ -1962,16 +1962,6 @@ onMounted(async () => {
                       :placeholder="$t('page.quartz.jobPage.placeholderApiTimeout')" />
                     <span class="api-timeout-unit">{{ $t('page.quartz.jobPage.apiTimeoutUnit') }}</span>
                   </div>
-                </Form.Item>
-              </Col>
-              <Col :xs="24">
-                <Form.Item name="skipSslValidation" valuePropName="checked">
-                  <template #label>
-                    <Tooltip :title="$t('page.quartz.jobPage.skipSslWarning')">
-                      <span>{{ $t('page.quartz.jobPage.skipSsl') }}</span>
-                    </Tooltip>
-                  </template>
-                  <Switch v-model:checked="editForm.skipSslValidation" />
                 </Form.Item>
               </Col>
               <Col :xs="24">

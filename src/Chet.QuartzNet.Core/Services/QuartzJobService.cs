@@ -737,6 +737,13 @@ public class QuartzJobService : IQuartzJobService
                 return ApiResponseDto<bool>.ErrorResponse("无效的作业类型");
             }
 
+            // API 作业安全校验（目标地址、请求方法、禁止跳过 SSL 校验）
+            var apiValidation = await ValidateApiJobConfigurationAsync(jobDto, cancellationToken);
+            if (apiValidation != null)
+            {
+                return apiValidation;
+            }
+
             // 验证前置依赖（存在性、自依赖、循环依赖）
             var dependencyValidation = await ValidateDependenciesAsync(
                 jobDto.JobName,
@@ -870,6 +877,13 @@ public class QuartzJobService : IQuartzJobService
             if (!ValidateJobType(jobDto.JobClassOrApi, jobDto.JobType))
             {
                 return ApiResponseDto<bool>.ErrorResponse("无效的作业类型");
+            }
+
+            // API 作业安全校验（目标地址、请求方法、禁止跳过 SSL 校验）
+            var apiValidation = await ValidateApiJobConfigurationAsync(jobDto, cancellationToken);
+            if (apiValidation != null)
+            {
+                return apiValidation;
             }
 
             // 验证前置依赖（存在性、自依赖、循环依赖）
@@ -2009,16 +2023,15 @@ public class QuartzJobService : IQuartzJobService
                 nextRunTime = resolved ? nextFromTriggers : jobInfo.NextRunTime;
             }
 
-            // 更新作业执行时间
-            jobInfo.NextRunTime = nextRunTime;
-            if (previousRunTime.HasValue)
-            {
-                jobInfo.PreviousRunTime = previousRunTime;
-            }
-            jobInfo.UpdateTime = DateTime.Now;
-
-            // 保存到存储
-            var updateResult = await _jobStorage.UpdateJobAsync(jobInfo, cancellationToken);
+            // 仅更新执行时间字段，避免并发执行时整实体写回覆盖其他字段
+            var updateResult = await _jobStorage.UpdateJobExecutionTimesAsync(
+                jobName,
+                jobGroup,
+                nextRunTime,
+                previousRunTime,
+                DateTime.Now,
+                cancellationToken
+            );
             if (!updateResult)
             {
                 return ApiResponseDto<bool>.ErrorResponse("更新作业执行时间失败");
@@ -2104,6 +2117,45 @@ public class QuartzJobService : IQuartzJobService
                 $"获取ClassJobs列表失败: {ex.Message}"
             );
         }
+    }
+
+    /// <summary>
+    /// 校验 API 作业的安全配置，返回 null 表示校验通过
+    /// </summary>
+    private async Task<ApiResponseDto<bool>?> ValidateApiJobConfigurationAsync(
+        QuartzJobDto jobDto,
+        CancellationToken cancellationToken
+    )
+    {
+        if (jobDto.JobType != JobTypeEnum.API)
+        {
+            return null;
+        }
+
+        if (jobDto.SkipSslValidation)
+        {
+            return ApiResponseDto<bool>.ErrorResponse(
+                "出于安全考虑，API 作业不再支持跳过 SSL 证书验证"
+            );
+        }
+
+        if (!ApiUrlValidator.IsAllowedMethod(jobDto.ApiMethod))
+        {
+            return ApiResponseDto<bool>.ErrorResponse(
+                $"不支持的API请求方法: {jobDto.ApiMethod}"
+            );
+        }
+
+        var validation = await ApiUrlValidator.ValidateAsync(
+            jobDto.JobClassOrApi,
+            cancellationToken
+        );
+        if (!validation.Success)
+        {
+            return ApiResponseDto<bool>.ErrorResponse(validation.Error);
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -2451,6 +2503,31 @@ public class QuartzJobService : IQuartzJobService
     }
 
     /// <summary>
+    /// 获取作业日志列表（仅列表字段）
+    /// </summary>
+    /// <param name="queryDto">查询条件</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>分页作业日志列表</returns>
+    public async Task<ApiResponseDto<PagedResponseDto<QuartzJobLogDto>>> GetJobLogListAsync(
+        QuartzJobLogQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    )
+    {
+        try
+        {
+            var result = await _jobStorage.GetJobLogListAsync(queryDto, cancellationToken);
+            return ApiResponseDto<PagedResponseDto<QuartzJobLogDto>>.SuccessResponse(result);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "获取作业日志列表失败");
+            return ApiResponseDto<PagedResponseDto<QuartzJobLogDto>>.ErrorResponse(
+                $"获取作业日志列表失败: {ex.Message}"
+            );
+        }
+    }
+
+    /// <summary>
     /// 获取单条日志
     /// </summary>
     public async Task<ApiResponseDto<QuartzJobLog>> GetJobLogAsync(
@@ -2641,6 +2718,9 @@ public class QuartzJobService : IQuartzJobService
         try
         {
             var config = await _notificationService.GetPushPlusConfigAsync(cancellationToken);
+            // 对外不返回明文 Token，仅告知是否已配置
+            config.TokenConfigured = !string.IsNullOrWhiteSpace(config.Token);
+            config.Token = string.Empty;
             return ApiResponseDto<PushPlusConfigDto>.SuccessResponse(
                 config,
                 "获取PushPlus配置成功"
@@ -2756,6 +2836,39 @@ public class QuartzJobService : IQuartzJobService
         {
             _logger.LogFailure("GetNotifications", ex);
             return ApiResponseDto<PagedResponseDto<QuartzNotificationDto>>.ErrorResponse(
+                $"获取通知消息列表失败: {ex.Message}"
+            );
+        }
+    }
+
+    /// <summary>
+    /// 获取通知消息列表（仅列表字段）
+    /// </summary>
+    /// <param name="queryDto">查询条件</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>通知消息列表</returns>
+    public async Task<
+        ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>
+    > GetNotificationListAsync(
+        NotificationQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    )
+    {
+        try
+        {
+            var result = await _jobStorage.GetNotificationListAsync(
+                queryDto,
+                cancellationToken
+            );
+            return ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>.SuccessResponse(
+                result,
+                "获取通知消息列表成功"
+            );
+        }
+        catch (Exception ex)
+        {
+            _logger.LogFailure("GetNotificationList", ex);
+            return ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>.ErrorResponse(
                 $"获取通知消息列表失败: {ex.Message}"
             );
         }

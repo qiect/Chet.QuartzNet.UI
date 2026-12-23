@@ -26,7 +26,7 @@ flowchart TB
     API --> STORE
     SCHED --> STORE
     SCHED --> NOTI
-    NOTI --> PUSH["PushPlus<br/>微信 / 企业微信 / 钉钉 / 邮件"]
+    NOTI --> PUSH["PushPlus<br/>微信 / 企业微信 / Webhook / 邮件"]
 
     subgraph Storage["存储实现"]
         FILE["文件存储<br/>App_Data/QuartzJobs"]
@@ -42,9 +42,9 @@ flowchart TB
 | 层 | 项目 / 组件 | 职责 |
 | --- | --- | --- |
 | 接入层 | `Chet.QuartzNet.UI` | 中间件、控制器、静态资源、JWT 认证、UI 路由 |
-| 领域层 | `Chet.QuartzNet.UI` | 作业调度服务、执行日志、通知编排 |
+| 领域层 | `Chet.QuartzNet.Core` | 作业调度服务、执行日志、通知编排、文件存储实现 |
 | 模型层 | `Chet.QuartzNet.Models` | 作业、日志、通知、系统设置等实体与 DTO |
-| 存储层 | `Chet.QuartzNet.EFCore` + 各 Provider | 文件与数据库两种存储实现的统一抽象 |
+| 存储层 | `Chet.QuartzNet.EFCore` + 各 Provider | 数据库存储实现（文件存储位于 `Chet.QuartzNet.Core`），统一抽象 |
 | 宿主层 | 你的 ASP.NET Core 项目 | 服务注册、配置、中间件挂载 |
 
 数据库提供程序通过独立的 NuGet 包按需引入：

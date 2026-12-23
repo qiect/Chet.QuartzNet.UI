@@ -189,20 +189,16 @@ namespace Chet.QuartzNet.Core.Services
                     cancellationToken
                 );
 
-                // 发送推送通知
-                var notificationService = scope.ServiceProvider.GetService<INotificationService>();
-                if (notificationService != null)
-                {
-                    await notificationService.SendJobExecutionNotificationAsync(
-                        context.JobDetail.Key.Name,
-                        context.JobDetail.Key.Group,
-                        executionException == null,
-                        jobLog.Message ?? string.Empty,
-                        jobLog.Duration ?? 0,
-                        jobLog.ErrorMessage,
-                        cancellationToken
-                    );
-                }
+                // 发送推送通知：入队后由后台服务发送，避免外部 HTTP 超时拖住 Quartz 执行线程
+                var notificationQueue = scope.ServiceProvider.GetService<INotificationQueue>();
+                notificationQueue?.EnqueueJobExecution(
+                    context.JobDetail.Key.Name,
+                    context.JobDetail.Key.Group,
+                    executionException == null,
+                    jobLog.Message ?? string.Empty,
+                    jobLog.Duration ?? 0,
+                    jobLog.ErrorMessage
+                );
 
                 _logger.LogSuccess(
                     "作业执行完成",

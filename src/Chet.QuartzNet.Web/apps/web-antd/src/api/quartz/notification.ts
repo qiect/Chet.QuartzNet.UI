@@ -19,6 +19,8 @@ export interface NotificationStrategyDto {
 // PushPlus配置DTO
 export interface PushPlusConfigDto {
   token: string;
+  /** 是否已在服务端配置 Token（读取配置时 token 字段为空） */
+  tokenConfigured?: boolean;
   channel: string;
   template: string;
   topic: string;

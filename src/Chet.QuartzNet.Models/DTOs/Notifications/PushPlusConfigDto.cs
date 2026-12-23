@@ -13,6 +13,11 @@ public class PushPlusConfigDto
     public string Token { get; set; } = string.Empty;
 
     /// <summary>
+    /// 是否已配置 Token（前端读取配置时不返回明文 Token，仅返回该标记）
+    /// </summary>
+    public bool TokenConfigured { get; set; }
+
+    /// <summary>
     /// 推送渠道
     /// 可选值：wechat, webhook, cp, mail, sms, voice, extension, app, clawbot
     /// </summary>

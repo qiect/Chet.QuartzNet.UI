@@ -6,16 +6,6 @@ namespace Chet.QuartzNet.Core.Configuration;
 public class QuartzUIOptions
 {
     /// <summary>
-    /// UI路由前缀，默认为 "/QuartzUI"
-    /// </summary>
-    public string RoutePrefix { get; set; } = "/quartz-ui";
-
-    /// <summary>
-    /// 是否启用JWT认证
-    /// </summary>
-    public bool EnableJwtAuth { get; set; } = true;
-
-    /// <summary>
     /// 用户名，默认为 "Admin"
     /// </summary>
     public string UserName { get; set; } = "Admin";
@@ -77,11 +67,6 @@ public class QuartzUIOptions
     public int BackupIntervalSeconds { get; set; } = 300;
 
     /// <summary>
-    /// 是否自动启动调度器，默认为 true
-    /// </summary>
-    public bool AutoStartScheduler { get; set; } = true;
-
-    /// <summary>
     /// 调度器名称，默认为 "QuartzUI_Scheduler"
     /// </summary>
     public string SchedulerName { get; set; } = "QuartzUI_Scheduler";
@@ -90,21 +75,6 @@ public class QuartzUIOptions
     /// 线程池大小，默认为 10
     /// </summary>
     public int ThreadPoolSize { get; set; } = 10;
-
-    /// <summary>
-    /// 是否启用远程管理，默认为 false
-    /// </summary>
-    public bool EnableRemoteManagement { get; set; } = false;
-
-    /// <summary>
-    /// 远程管理端口，默认为 555
-    /// </summary>
-    public int RemoteManagementPort { get; set; } = 555;
-
-    /// <summary>
-    /// 作业扫描间隔（秒），默认为 60
-    /// </summary>
-    public int JobScanInterval { get; set; } = 60;
 
     /// <summary>
     /// 数据库提供程序，默认为 SqlServer

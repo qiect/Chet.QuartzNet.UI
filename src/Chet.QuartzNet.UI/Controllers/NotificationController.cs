@@ -139,24 +139,17 @@ public class NotificationController : ControllerBase
     {
         try
         {
-            var result = await _jobService.GetNotificationsAsync(queryDto, cancellationToken);
-            // 列表只返回表格列所需字段，通知正文/错误信息由详情接口 GetNotification 按需返回，
-            // 避免大字段撑大分页响应
+            var result = await _jobService.GetNotificationListAsync(
+                queryDto,
+                cancellationToken
+            );
+            // 存储层直接投影列表字段，通知正文/错误信息由详情接口 GetNotification 按需返回
             var response = new ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>
             {
                 Success = result.Success,
                 Message = result.Message,
                 ErrorCode = result.ErrorCode,
-                Data =
-                    result.Data == null
-                        ? null
-                        : new PagedResponseDto<QuartzNotificationListItemDto>
-                        {
-                            Items = result.Data.Items.Select(item => item.ToListItemDto()).ToList(),
-                            TotalCount = result.Data.TotalCount,
-                            PageIndex = result.Data.PageIndex,
-                            PageSize = result.Data.PageSize,
-                        },
+                Data = result.Data,
             };
             if (result.Success)
             {

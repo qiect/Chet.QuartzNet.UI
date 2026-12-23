@@ -178,6 +178,14 @@ public interface IQuartzJobService
     );
 
     /// <summary>
+    /// 获取作业日志列表（仅列表字段，避免加载正文大字段）
+    /// </summary>
+    Task<ApiResponseDto<PagedResponseDto<QuartzJobLogDto>>> GetJobLogListAsync(
+        QuartzJobLogQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// 获取单条日志
     /// </summary>
     /// <param name="logId">日志ID</param>
@@ -393,6 +401,14 @@ public interface IQuartzJobService
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>通知消息列表</returns>
     Task<ApiResponseDto<PagedResponseDto<QuartzNotificationDto>>> GetNotificationsAsync(
+        NotificationQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// 获取通知消息列表（仅列表字段，避免加载通知正文大字段）
+    /// </summary>
+    Task<ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>> GetNotificationListAsync(
         NotificationQueryDto queryDto,
         CancellationToken cancellationToken = default
     );
