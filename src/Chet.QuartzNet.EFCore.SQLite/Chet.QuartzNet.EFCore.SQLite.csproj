@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PackageId>Chet.QuartzNet.EFCore.SQLite</PackageId>
-    <Version>2.8.2</Version>
+    <Version>2.8.3</Version>
     <Authors>Chet</Authors>
     <Description>Chet.QuartzNet.UI SQLite 数据库支持</Description>
     <PackageTags>Quartz;Scheduler;EFCore;SQLite</PackageTags>
