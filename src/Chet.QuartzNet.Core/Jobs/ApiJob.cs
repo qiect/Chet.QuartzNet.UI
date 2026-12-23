@@ -149,16 +149,6 @@ public class ApiJob : IJob
             throw new JobExecutionException("作业信息不存在");
         }
 
-        // 检查作业是否已启用（执行层兜底，手动触发也不允许执行未启用作业）
-        if (!jobInfo.IsEnabled)
-        {
-            _logger.LogWarn(
-                "执行API作业",
-                $"作业执行被跳过, 作业未启用 - {jobGroup}.{jobName}"
-            );
-            throw new JobExecutionException($"作业 {jobGroup}.{jobName} 未启用，本次执行被跳过");
-        }
-
         // 检查作业是否被暂停（手动触发时允许执行暂停中的作业）
         bool isManualTrigger =
             context.MergedJobDataMap.TryGetValue(
@@ -167,6 +157,17 @@ public class ApiJob : IJob
             )
             && manualTriggerValue is bool
             && (bool)manualTriggerValue;
+
+        // 检查作业是否已启用（执行层兜底：手动触发允许执行未启用作业，定时/补偿触发不允许）
+        if (!jobInfo.IsEnabled && !isManualTrigger)
+        {
+            _logger.LogWarn(
+                "执行API作业",
+                $"作业执行被跳过, 作业未启用 - {jobGroup}.{jobName}"
+            );
+            throw new JobExecutionException($"作业 {jobGroup}.{jobName} 未启用，本次执行被跳过");
+        }
+
         if (jobInfo.Status == JobStatus.Paused && !isManualTrigger)
         {
             _logger.LogWarn("执行API作业", $"作业执行被跳过, 作业已被暂停 - {jobGroup}.{jobName}");

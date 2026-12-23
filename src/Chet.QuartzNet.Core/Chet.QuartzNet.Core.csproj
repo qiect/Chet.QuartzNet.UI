@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PackageId>Chet.QuartzNet.Core</PackageId>
-    <Version>2.8.2</Version>
+    <Version>2.8.3</Version>
     <Authors>Chet</Authors>
     <Description>Quartz.Net UI 核心业务逻辑库</Description>
     <PackageTags>Quartz;Scheduler;Core</PackageTags>
