@@ -32,8 +32,17 @@ public class LogController : ControllerBase
     {
         try
         {
-            var result = await _jobService.GetJobLogsAsync(query);
-            return Ok(result);
+            var result = await _jobService.GetJobLogListAsync(query);
+            // 存储层直接投影列表字段，不再加载消息/异常/结果等大字段；
+            // 正文内容统一由详情接口 GetJobLog 按需返回
+            var response = new ApiResponseDto<PagedResponseDto<QuartzJobLogDto>>
+            {
+                Success = result.Success,
+                Message = result.Message,
+                ErrorCode = result.ErrorCode,
+                Data = result.Data,
+            };
+            return Ok(response);
         }
         catch (Exception ex)
         {

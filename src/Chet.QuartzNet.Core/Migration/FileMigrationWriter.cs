@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Chet.QuartzNet.Core.Configuration;
+using Chet.QuartzNet.Core.Helpers;
 using Chet.QuartzNet.Models.DTOs;
 using Chet.QuartzNet.Models.Entities;
 using Microsoft.Extensions.Logging;
@@ -294,7 +295,9 @@ internal sealed class FileMigrationWriter
             MigrationEntity.Settings => (
                 await ReadListAsync<QuartzSetting>(path, cancellationToken)
             ).Count,
-            MigrationEntity.Logs => await CountJsonArrayAsync<QuartzJobLog>(path, cancellationToken),
+            MigrationEntity.Logs => File.Exists(LogsJournalPath)
+                ? (await ReadMergedLogsAsync(path, cancellationToken)).Count
+                : await CountJsonArrayAsync<QuartzJobLog>(path, cancellationToken),
             MigrationEntity.Notifications => await CountJsonArrayAsync<QuartzNotification>(
                 path,
                 cancellationToken
@@ -374,12 +377,25 @@ internal sealed class FileMigrationWriter
             // 保留目标已有数据，并记录业务键用于幂等去重
             if (entity == MigrationEntity.Logs)
             {
-                await foreach (
-                    var item in ReadJsonArrayAsync<QuartzJobLog>(_finalPath, cancellationToken)
-                )
+                if (File.Exists(LogsJournalPath))
                 {
-                    _streamKeys.Add(MigrationKeys.Log(item));
-                    JsonSerializer.Serialize(_writer, item, _jsonOptions);
+                    // 存在追加日志时先合并，避免覆盖后丢失尚未压缩的最新日志
+                    var existingLogs = await ReadMergedLogsAsync(_finalPath, cancellationToken);
+                    foreach (var item in existingLogs)
+                    {
+                        _streamKeys.Add(MigrationKeys.Log(item));
+                        JsonSerializer.Serialize(_writer, item, _jsonOptions);
+                    }
+                }
+                else
+                {
+                    await foreach (
+                        var item in ReadJsonArrayAsync<QuartzJobLog>(_finalPath, cancellationToken)
+                    )
+                    {
+                        _streamKeys.Add(MigrationKeys.Log(item));
+                        JsonSerializer.Serialize(_writer, item, _jsonOptions);
+                    }
                 }
             }
             else
@@ -443,6 +459,7 @@ internal sealed class FileMigrationWriter
         _writer.Dispose();
         await _stream.DisposeAsync();
 
+        var completedEntity = _streamEntity;
         if (File.Exists(_finalPath))
         {
             File.Move(_tempPath, _finalPath, true);
@@ -450,6 +467,18 @@ internal sealed class FileMigrationWriter
         else
         {
             File.Move(_tempPath, _finalPath);
+        }
+
+        if (completedEntity == MigrationEntity.Logs && File.Exists(LogsJournalPath))
+        {
+            try
+            {
+                File.Delete(LogsJournalPath);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "删除作业日志追加文件失败：{Path}", LogsJournalPath);
+            }
         }
 
         _logger.LogDebug("文件迁移写入已提交：{Path}", _finalPath);
@@ -610,10 +639,30 @@ internal sealed class FileMigrationWriter
             }
         );
 
+    private string LogsJournalPath => FileLogJournal.GetPathByDirectory(_basePath);
+
+    /// <summary>
+    /// 读取 logs.json 快照并应用追加日志，得到完整的日志列表
+    /// </summary>
+    private async Task<List<QuartzJobLog>> ReadMergedLogsAsync(
+        string path,
+        CancellationToken cancellationToken
+    )
+    {
+        var logs = await ReadListAsync<QuartzJobLog>(path, cancellationToken);
+        if (File.Exists(LogsJournalPath))
+        {
+            FileLogJournal.Apply(logs, LogsJournalPath, _jsonOptions);
+        }
+
+        return logs;
+    }
+
     private static IEnumerable<string> KnownFiles()
     {
         yield return "jobs.json";
         yield return "logs.json";
+        yield return FileLogJournal.FileName;
         yield return "setting.json";
         yield return "notification.json";
     }

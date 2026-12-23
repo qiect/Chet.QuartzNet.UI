@@ -213,6 +213,58 @@ public class EFCoreJobStorage : IJobStorage
     }
 
     /// <summary>
+    /// 仅更新作业的执行时间字段，避免并发执行时整实体覆盖导致其他字段丢失更新
+    /// </summary>
+    public async Task<bool> UpdateJobExecutionTimesAsync(
+        string jobName,
+        string jobGroup,
+        DateTime? nextRunTime,
+        DateTime? previousRunTime,
+        DateTime? updateTime,
+        CancellationToken cancellationToken = default
+    )
+    {
+        try
+        {
+            var query = _dbContext.QuartzJobs.Where(j =>
+                j.JobName == jobName && j.JobGroup == jobGroup
+            );
+            var affected = 0;
+            if (previousRunTime.HasValue)
+            {
+                var previous = previousRunTime.Value;
+                var update = updateTime ?? DateTime.Now;
+                affected = await query.ExecuteUpdateAsync(
+                    setters =>
+                        setters
+                            .SetProperty(j => j.NextRunTime, nextRunTime)
+                            .SetProperty(j => j.PreviousRunTime, previous)
+                            .SetProperty(j => j.UpdateTime, update),
+                    cancellationToken
+                );
+            }
+            else
+            {
+                var update = updateTime ?? DateTime.Now;
+                affected = await query.ExecuteUpdateAsync(
+                    setters =>
+                        setters
+                            .SetProperty(j => j.NextRunTime, nextRunTime)
+                            .SetProperty(j => j.UpdateTime, update),
+                    cancellationToken
+                );
+            }
+
+            return affected > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogFailure("更新作业执行时间", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 根据作业名称和分组获取单个定时作业信息
     /// </summary>
     /// <param name="jobName">作业名称</param>
@@ -473,115 +525,7 @@ public class EFCoreJobStorage : IJobStorage
     {
         try
         {
-            // 只读查询使用 AsNoTracking，避免请求作用域内跟踪大量日志实体
-            var query = _dbContext.QuartzJobLogs.AsNoTracking().AsQueryable();
-
-            // 应用过滤条件
-            if (!string.IsNullOrEmpty(queryDto.JobName))
-            {
-                query = query.Where(l => EF.Functions.Like(l.JobName, $"%{queryDto.JobName}%"));
-            }
-
-            if (!string.IsNullOrEmpty(queryDto.JobGroup))
-            {
-                query = query.Where(l => EF.Functions.Like(l.JobGroup, $"%{queryDto.JobGroup}%"));
-            }
-
-            if (queryDto.Status.HasValue)
-            {
-                query = query.Where(l => l.Status == queryDto.Status.Value);
-            }
-
-            if (queryDto.Statuses != null && queryDto.Statuses.Count > 0)
-            {
-                query = query.Where(l => queryDto.Statuses.Contains(l.Status));
-            }
-
-            if (queryDto.StartTime.HasValue)
-            {
-                query = query.Where(l => l.StartTime >= queryDto.StartTime.Value);
-            }
-
-            if (queryDto.EndTime.HasValue)
-            {
-                query = query.Where(l => l.StartTime <= queryDto.EndTime.Value);
-            }
-
-            // 开始时间范围查询（针对 StartTime 字段）
-            if (queryDto.StartStartTime.HasValue)
-            {
-                query = query.Where(l => l.StartTime >= queryDto.StartStartTime.Value);
-            }
-
-            if (queryDto.EndStartTime.HasValue)
-            {
-                query = query.Where(l => l.StartTime <= queryDto.EndStartTime.Value);
-            }
-
-            // 结束时间范围查询（针对 EndTime 字段）
-            if (queryDto.StartEndTime.HasValue)
-            {
-                query = query.Where(l => l.EndTime.HasValue && l.EndTime.Value >= queryDto.StartEndTime.Value);
-            }
-
-            if (queryDto.EndEndTime.HasValue)
-            {
-                query = query.Where(l => l.EndTime.HasValue && l.EndTime.Value <= queryDto.EndEndTime.Value);
-            }
-
-            // 应用排序
-            if (!string.IsNullOrEmpty(queryDto.SortBy) && !string.IsNullOrEmpty(queryDto.SortOrder))
-            {
-                var isAscending = queryDto.SortOrder.ToLower().StartsWith("asc");
-
-                switch (queryDto.SortBy.ToLower())
-                {
-                    case "jobname":
-                        query = isAscending
-                            ? query.OrderBy(l => l.JobName)
-                            : query.OrderByDescending(l => l.JobName);
-                        break;
-                    case "jobgroup":
-                        query = isAscending
-                            ? query.OrderBy(l => l.JobGroup)
-                            : query.OrderByDescending(l => l.JobGroup);
-                        break;
-                    case "status":
-                        query = isAscending
-                            ? query.OrderBy(l => l.Status)
-                            : query.OrderByDescending(l => l.Status);
-                        break;
-                    case "createtime":
-                        query = isAscending
-                            ? query.OrderBy(l => l.CreateTime)
-                            : query.OrderByDescending(l => l.CreateTime);
-                        break;
-                    case "starttime":
-                        query = isAscending
-                            ? query.OrderBy(l => l.StartTime)
-                            : query.OrderByDescending(l => l.StartTime);
-                        break;
-                    case "endtime":
-                        query = isAscending
-                            ? query.OrderBy(l => l.EndTime)
-                            : query.OrderByDescending(l => l.EndTime);
-                        break;
-                    case "duration":
-                        query = isAscending
-                            ? query.OrderBy(l => l.Duration)
-                            : query.OrderByDescending(l => l.Duration);
-                        break;
-                    default:
-                        // 默认按创建时间降序排序
-                        query = query.OrderByDescending(l => l.CreateTime);
-                        break;
-                }
-            }
-            else
-            {
-                // 默认按创建时间降序排序
-                query = query.OrderByDescending(l => l.CreateTime);
-            }
+            var query = BuildJobLogQuery(queryDto);
 
             // 分页
             var totalCount = await query.CountAsync(cancellationToken);
@@ -603,6 +547,172 @@ public class EFCoreJobStorage : IJobStorage
             _logger.LogFailure("获取作业日志", ex);
             return new PagedResponseDto<QuartzJobLog>();
         }
+    }
+
+    /// <summary>
+    /// 获取作业日志列表（仅列表字段，数据库层投影，不读取消息/异常/结果等大字段）
+    /// </summary>
+    public async Task<PagedResponseDto<QuartzJobLogDto>> GetJobLogListAsync(
+        QuartzJobLogQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    )
+    {
+        try
+        {
+            var query = BuildJobLogQuery(queryDto);
+
+            var totalCount = await query.CountAsync(cancellationToken);
+            var pagedLogs = await query
+                .Skip((queryDto.PageIndex - 1) * queryDto.PageSize)
+                .Take(queryDto.PageSize)
+                .Select(l => new QuartzJobLogDto
+                {
+                    LogId = l.LogId,
+                    JobName = l.JobName,
+                    JobGroup = l.JobGroup,
+                    Status = l.Status,
+                    TriggerType = l.TriggerType,
+                    StartTime = l.StartTime,
+                    EndTime = l.EndTime,
+                    Duration = l.Duration,
+                    CompensationStatus = l.CompensationStatus,
+                    RecoveryAttempt = l.RecoveryAttempt,
+                    RecoverySourceLogId = l.RecoverySourceLogId,
+                    SkipReason = l.SkipReason,
+                })
+                .ToListAsync(cancellationToken);
+
+            return new PagedResponseDto<QuartzJobLogDto>
+            {
+                Items = pagedLogs,
+                TotalCount = totalCount,
+                PageIndex = queryDto.PageIndex,
+                PageSize = queryDto.PageSize,
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogFailure("获取作业日志列表", ex);
+            return new PagedResponseDto<QuartzJobLogDto>();
+        }
+    }
+
+    /// <summary>
+    /// 构建作业日志查询（过滤与排序）
+    /// </summary>
+    private IQueryable<QuartzJobLog> BuildJobLogQuery(QuartzJobLogQueryDto queryDto)
+    {
+        // 只读查询使用 AsNoTracking，避免请求作用域内跟踪大量日志实体
+        var query = _dbContext.QuartzJobLogs.AsNoTracking().AsQueryable();
+
+        // 应用过滤条件
+        if (!string.IsNullOrEmpty(queryDto.JobName))
+        {
+            query = query.Where(l => EF.Functions.Like(l.JobName, $"%{queryDto.JobName}%"));
+        }
+
+        if (!string.IsNullOrEmpty(queryDto.JobGroup))
+        {
+            query = query.Where(l => EF.Functions.Like(l.JobGroup, $"%{queryDto.JobGroup}%"));
+        }
+
+        if (queryDto.Status.HasValue)
+        {
+            query = query.Where(l => l.Status == queryDto.Status.Value);
+        }
+
+        if (queryDto.Statuses != null && queryDto.Statuses.Count > 0)
+        {
+            query = query.Where(l => queryDto.Statuses.Contains(l.Status));
+        }
+
+        if (queryDto.StartTime.HasValue)
+        {
+            query = query.Where(l => l.StartTime >= queryDto.StartTime.Value);
+        }
+
+        if (queryDto.EndTime.HasValue)
+        {
+            query = query.Where(l => l.StartTime <= queryDto.EndTime.Value);
+        }
+
+        // 开始时间范围查询（针对 StartTime 字段）
+        if (queryDto.StartStartTime.HasValue)
+        {
+            query = query.Where(l => l.StartTime >= queryDto.StartStartTime.Value);
+        }
+
+        if (queryDto.EndStartTime.HasValue)
+        {
+            query = query.Where(l => l.StartTime <= queryDto.EndStartTime.Value);
+        }
+
+        // 结束时间范围查询（针对 EndTime 字段）
+        if (queryDto.StartEndTime.HasValue)
+        {
+            query = query.Where(l => l.EndTime.HasValue && l.EndTime.Value >= queryDto.StartEndTime.Value);
+        }
+
+        if (queryDto.EndEndTime.HasValue)
+        {
+            query = query.Where(l => l.EndTime.HasValue && l.EndTime.Value <= queryDto.EndEndTime.Value);
+        }
+
+        // 应用排序
+        if (!string.IsNullOrEmpty(queryDto.SortBy) && !string.IsNullOrEmpty(queryDto.SortOrder))
+        {
+            var isAscending = queryDto.SortOrder.ToLower().StartsWith("asc");
+
+            switch (queryDto.SortBy.ToLower())
+            {
+                case "jobname":
+                    query = isAscending
+                        ? query.OrderBy(l => l.JobName)
+                        : query.OrderByDescending(l => l.JobName);
+                    break;
+                case "jobgroup":
+                    query = isAscending
+                        ? query.OrderBy(l => l.JobGroup)
+                        : query.OrderByDescending(l => l.JobGroup);
+                    break;
+                case "status":
+                    query = isAscending
+                        ? query.OrderBy(l => l.Status)
+                        : query.OrderByDescending(l => l.Status);
+                    break;
+                case "createtime":
+                    query = isAscending
+                        ? query.OrderBy(l => l.CreateTime)
+                        : query.OrderByDescending(l => l.CreateTime);
+                    break;
+                case "starttime":
+                    query = isAscending
+                        ? query.OrderBy(l => l.StartTime)
+                        : query.OrderByDescending(l => l.StartTime);
+                    break;
+                case "endtime":
+                    query = isAscending
+                        ? query.OrderBy(l => l.EndTime)
+                        : query.OrderByDescending(l => l.EndTime);
+                    break;
+                case "duration":
+                    query = isAscending
+                        ? query.OrderBy(l => l.Duration)
+                        : query.OrderByDescending(l => l.Duration);
+                    break;
+                default:
+                    // 默认按创建时间降序排序
+                    query = query.OrderByDescending(l => l.CreateTime);
+                    break;
+            }
+        }
+        else
+        {
+            // 默认按创建时间降序排序
+            query = query.OrderByDescending(l => l.CreateTime);
+        }
+
+        return query;
     }
 
     /// <summary>
@@ -647,17 +757,13 @@ public class EFCoreJobStorage : IJobStorage
         {
             var cutoffDate = DateTime.Now.AddDays(-daysToKeep);
 
-            var expiredLogs = await _dbContext
+            // 数据库层直接删除，避免把过期日志全部加载到内存后逐条删除
+            var expiredCount = await _dbContext
                 .QuartzJobLogs.Where(l => l.CreateTime < cutoffDate)
-                .ToListAsync(cancellationToken);
-
-            var expiredCount = expiredLogs.Count;
+                .ExecuteDeleteAsync(cancellationToken);
 
             if (expiredCount > 0)
             {
-                _dbContext.QuartzJobLogs.RemoveRange(expiredLogs);
-                await _dbContext.SaveChangesAsync(cancellationToken);
-
                 _logger.LogInfo("清理过期日志", "共计: {Count} 条", expiredCount);
             }
 
@@ -688,23 +794,18 @@ public class EFCoreJobStorage : IJobStorage
                 return 0;
             }
 
-            var totalCount = await _dbContext.QuartzJobLogs.CountAsync(cancellationToken);
-            if (totalCount <= maxCount)
+            var deleted = await DeleteOverflowLogsCoreAsync(
+                maxCount,
+                keepRecoveryChain: false,
+                cancellationToken
+            );
+
+            if (deleted > 0)
             {
-                return 0;
+                _logger.LogInfo("清理超出保留条数的日志", "共计: {Count} 条", deleted);
             }
 
-            var overflowCount = totalCount - maxCount;
-            var expiredLogs = await _dbContext
-                .QuartzJobLogs.OrderBy(l => l.CreateTime)
-                .Take(overflowCount)
-                .ToListAsync(cancellationToken);
-
-            _dbContext.QuartzJobLogs.RemoveRange(expiredLogs);
-            await _dbContext.SaveChangesAsync(cancellationToken);
-
-            _logger.LogInfo("清理超出保留条数的日志", "共计: {Count} 条", expiredLogs.Count);
-            return expiredLogs.Count;
+            return deleted;
         }
         catch (Exception ex)
         {
@@ -1093,37 +1194,11 @@ public class EFCoreJobStorage : IJobStorage
                 return 0;
             }
 
-            var total = await _dbContext.QuartzJobLogs.CountAsync(cancellationToken);
-            if (total <= maxCount)
-            {
-                return 0;
-            }
-
-            var keepIds = await _dbContext
-                .QuartzJobLogs.OrderByDescending(l => l.CreateTime)
-                .Take(maxCount)
-                .Select(l => l.LogId)
-                .ToListAsync(cancellationToken);
-
-            if (keepRecoveryChain)
-            {
-                var protectedIds = await _dbContext
-                    .QuartzJobLogs.Where(l =>
-                        l.Status == LogStatus.Interrupted
-                        && (
-                            l.CompensationStatus == CompensationStatus.None
-                            || l.CompensationStatus == CompensationStatus.Pending
-                        )
-                    )
-                    .Select(l => l.LogId)
-                    .ToListAsync(cancellationToken);
-
-                keepIds = keepIds.Concat(protectedIds).Distinct().ToList();
-            }
-
-            var deleted = await _dbContext
-                .QuartzJobLogs.Where(l => !keepIds.Contains(l.LogId))
-                .ExecuteDeleteAsync(cancellationToken);
+            var deleted = await DeleteOverflowLogsCoreAsync(
+                maxCount,
+                keepRecoveryChain,
+                cancellationToken
+            );
 
             if (deleted > 0)
             {
@@ -1137,6 +1212,73 @@ public class EFCoreJobStorage : IJobStorage
             _logger.LogFailure("清理超出保留条数的日志", ex);
             return 0;
         }
+    }
+
+    /// <summary>
+    /// 删除超出保留条数的历史日志：以第 maxCount 新记录的创建时间为边界分批删除，
+    /// 避免把大量保留 LogId 拼成 NOT IN 条件导致参数化 SQL 过长。
+    /// </summary>
+    private async Task<int> DeleteOverflowLogsCoreAsync(
+        int maxCount,
+        bool keepRecoveryChain,
+        CancellationToken cancellationToken
+    )
+    {
+        var total = await _dbContext.QuartzJobLogs.CountAsync(cancellationToken);
+        if (total <= maxCount)
+        {
+            return 0;
+        }
+
+        // 按创建时间降序取第 maxCount 条记录的时间作为边界，仅删除早于该边界的历史日志
+        var boundaryTime = await _dbContext
+            .QuartzJobLogs.AsNoTracking()
+            .OrderByDescending(l => l.CreateTime)
+            .Skip(maxCount - 1)
+            .Select(l => l.CreateTime)
+            .FirstAsync(cancellationToken);
+
+        const int batchSize = 1000;
+        var deleted = 0;
+        while (true)
+        {
+            var query = _dbContext.QuartzJobLogs.Where(l => l.CreateTime < boundaryTime);
+            if (keepRecoveryChain)
+            {
+                // 保护待判定或待补偿的恢复链记录
+                query = query.Where(l =>
+                    !(
+                        l.Status == LogStatus.Interrupted
+                        && (
+                            l.CompensationStatus == CompensationStatus.None
+                            || l.CompensationStatus == CompensationStatus.Pending
+                        )
+                    )
+                );
+            }
+
+            var batchIds = await query
+                .OrderBy(l => l.CreateTime)
+                .Take(batchSize)
+                .Select(l => l.LogId)
+                .ToListAsync(cancellationToken);
+
+            if (batchIds.Count == 0)
+            {
+                break;
+            }
+
+            deleted += await _dbContext
+                .QuartzJobLogs.Where(l => batchIds.Contains(l.LogId))
+                .ExecuteDeleteAsync(cancellationToken);
+
+            if (batchIds.Count < batchSize)
+            {
+                break;
+            }
+        }
+
+        return deleted;
     }
 
     #endregion
@@ -1636,70 +1778,7 @@ public class EFCoreJobStorage : IJobStorage
     {
         try
         {
-            // 只读查询使用 AsNoTracking，避免请求作用域内跟踪大量通知实体
-            var query = _dbContext.QuartzNotifications.AsNoTracking().AsQueryable();
-
-            // 应用过滤条件
-            if (queryDto.Status.HasValue)
-            {
-                query = query.Where(n => n.Status == queryDto.Status.Value);
-            }
-
-            if (!string.IsNullOrEmpty(queryDto.TriggeredBy))
-            {
-                query = query.Where(n =>
-                    EF.Functions.Like(n.TriggeredBy, $"%{queryDto.TriggeredBy}%")
-                );
-            }
-
-            if (queryDto.StartTime.HasValue)
-            {
-                query = query.Where(n => n.CreateTime >= queryDto.StartTime.Value);
-            }
-
-            if (queryDto.EndTime.HasValue)
-            {
-                query = query.Where(n => n.CreateTime <= queryDto.EndTime.Value);
-            }
-
-            // 应用排序
-            if (!string.IsNullOrEmpty(queryDto.SortBy) && !string.IsNullOrEmpty(queryDto.SortOrder))
-            {
-                var isAscending = queryDto.SortOrder.ToLower().StartsWith("asc");
-
-                switch (queryDto.SortBy.ToLower())
-                {
-                    case "title":
-                        query = isAscending
-                            ? query.OrderBy(n => n.Title)
-                            : query.OrderByDescending(n => n.Title);
-                        break;
-                    case "status":
-                        query = isAscending
-                            ? query.OrderBy(n => n.Status)
-                            : query.OrderByDescending(n => n.Status);
-                        break;
-                    case "createtime":
-                        query = isAscending
-                            ? query.OrderBy(n => n.CreateTime)
-                            : query.OrderByDescending(n => n.CreateTime);
-                        break;
-                    case "sendtime":
-                        query = isAscending
-                            ? query.OrderBy(n => n.SendTime)
-                            : query.OrderByDescending(n => n.SendTime);
-                        break;
-                    default:
-                        // 默认按创建时间降序排序
-                        query = query.OrderByDescending(n => n.CreateTime);
-                        break;
-                }
-            }
-            else
-            {
-                // 默认按创建时间降序排序
-                query = query.OrderByDescending(n => n.CreateTime);
-            }
+            var query = BuildNotificationQuery(queryDto);
 
             // 分页
             var totalCount = await query.CountAsync(cancellationToken);
@@ -1721,6 +1800,122 @@ public class EFCoreJobStorage : IJobStorage
             _logger.LogFailure("获取通知消息列表", ex);
             return new PagedResponseDto<QuartzNotification>();
         }
+    }
+
+    /// <summary>
+    /// 获取通知消息列表（仅列表字段，数据库层投影，不读取通知正文/错误信息等大字段）
+    /// </summary>
+    public async Task<PagedResponseDto<QuartzNotificationListItemDto>> GetNotificationListAsync(
+        NotificationQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    )
+    {
+        try
+        {
+            var query = BuildNotificationQuery(queryDto);
+
+            var totalCount = await query.CountAsync(cancellationToken);
+            var pagedNotifications = await query
+                .Skip((queryDto.PageIndex - 1) * queryDto.PageSize)
+                .Take(queryDto.PageSize)
+                .Select(n => new QuartzNotificationListItemDto
+                {
+                    NotificationId = n.NotificationId,
+                    Title = n.Title,
+                    Status = n.Status,
+                    TriggeredBy = n.TriggeredBy,
+                    CreateTime = n.CreateTime,
+                    SendTime = n.SendTime,
+                    Duration = n.Duration,
+                })
+                .ToListAsync(cancellationToken);
+
+            return new PagedResponseDto<QuartzNotificationListItemDto>
+            {
+                Items = pagedNotifications,
+                TotalCount = totalCount,
+                PageIndex = queryDto.PageIndex,
+                PageSize = queryDto.PageSize,
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogFailure("获取通知消息列表", ex);
+            return new PagedResponseDto<QuartzNotificationListItemDto>();
+        }
+    }
+
+    /// <summary>
+    /// 构建通知消息查询（过滤与排序）
+    /// </summary>
+    private IQueryable<QuartzNotification> BuildNotificationQuery(NotificationQueryDto queryDto)
+    {
+        // 只读查询使用 AsNoTracking，避免请求作用域内跟踪大量通知实体
+        var query = _dbContext.QuartzNotifications.AsNoTracking().AsQueryable();
+
+        // 应用过滤条件
+        if (queryDto.Status.HasValue)
+        {
+            query = query.Where(n => n.Status == queryDto.Status.Value);
+        }
+
+        if (!string.IsNullOrEmpty(queryDto.TriggeredBy))
+        {
+            query = query.Where(n =>
+                EF.Functions.Like(n.TriggeredBy, $"%{queryDto.TriggeredBy}%")
+            );
+        }
+
+        if (queryDto.StartTime.HasValue)
+        {
+            query = query.Where(n => n.CreateTime >= queryDto.StartTime.Value);
+        }
+
+        if (queryDto.EndTime.HasValue)
+        {
+            query = query.Where(n => n.CreateTime <= queryDto.EndTime.Value);
+        }
+
+        // 应用排序
+        if (!string.IsNullOrEmpty(queryDto.SortBy) && !string.IsNullOrEmpty(queryDto.SortOrder))
+        {
+            var isAscending = queryDto.SortOrder.ToLower().StartsWith("asc");
+
+            switch (queryDto.SortBy.ToLower())
+            {
+                case "title":
+                    query = isAscending
+                        ? query.OrderBy(n => n.Title)
+                        : query.OrderByDescending(n => n.Title);
+                    break;
+                case "status":
+                    query = isAscending
+                        ? query.OrderBy(n => n.Status)
+                        : query.OrderByDescending(n => n.Status);
+                    break;
+                case "createtime":
+                    query = isAscending
+                        ? query.OrderBy(n => n.CreateTime)
+                        : query.OrderByDescending(n => n.CreateTime);
+                    break;
+                case "sendtime":
+                    query = isAscending
+                        ? query.OrderBy(n => n.SendTime)
+                        : query.OrderByDescending(n => n.SendTime);
+                    break;
+                default:
+                    // 默认按创建时间降序排序
+                    query = query.OrderByDescending(n => n.CreateTime);
+                    break;
+            }
+        }
+        else
+        {
+            // 默认按创建时间降序排序
+            query = query.OrderByDescending(n => n.CreateTime);
+        }
+
+        return query;
     }
 
     /// <summary>

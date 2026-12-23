@@ -27,6 +27,23 @@ foreach ($file in $csprojFiles) {
     Write-Host "Updated: $($file.FullName)"
 }
 
+# Update frontend package.json files
+$frontendPackageFiles = @(
+    "src\Chet.QuartzNet.Web\package.json",
+    "src\Chet.QuartzNet.Web\apps\web-antd\package.json"
+)
+
+foreach ($packageFile in $frontendPackageFiles) {
+    if (Test-Path -Path $packageFile) {
+        $content = Get-Content -Path $packageFile -Raw -Encoding UTF8
+        $content = $content -replace '"version"\s*:\s*"[^"]*"', ('"version": "' + $version + '"')
+        Set-Content -Path $packageFile -Value $content -Encoding UTF8
+        Write-Host "Updated: $packageFile"
+    } else {
+        Write-Host "Warning: $packageFile not found, skipping."
+    }
+}
+
 # Update all nuspec files
 $nuspecFiles = @(
     "src\Chet.QuartzNet.UI\Chet.QuartzNet.UI.nuspec",

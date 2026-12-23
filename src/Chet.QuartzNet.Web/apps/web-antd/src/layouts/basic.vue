@@ -1,12 +1,12 @@
 <script lang="ts" setup>
 // import type { NotificationItem } from '@vben/layouts';
 
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { AuthenticationLoginExpiredModal } from '@vben/common-ui';
 import { VBEN_DOC_URL, VBEN_GITHUB_URL } from '@vben/constants';
 import { useWatermark } from '@vben/hooks';
-import { BookOpenText, CircleHelp, SvgGithubIcon } from '@vben/icons';
+import { BookOpenText, CircleHelp, Info, SvgGithubIcon } from '@vben/icons';
 import {
   BasicLayout,
   LockScreen,
@@ -19,6 +19,7 @@ import { openWindow } from '@vben/utils';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
+import AboutDialog from '#/views/quartz/components/AboutDialog.vue';
 import RecoveryNotice from '#/views/quartz/components/RecoveryNotice.vue';
 
 // const notifications = ref<NotificationItem[]>([
@@ -78,6 +79,7 @@ const userStore = useUserStore();
 const authStore = useAuthStore();
 const accessStore = useAccessStore();
 const { destroyWatermark, updateWatermark } = useWatermark();
+const aboutOpen = ref(false);
 // const showDot = computed(() =>
 //   notifications.value.some((item) => !item.isRead),
 // );
@@ -109,6 +111,13 @@ const menus = computed(() => [
     },
     icon: CircleHelp,
     text: $t('ui.widgets.qa'),
+  },
+  {
+    handler: () => {
+      aboutOpen.value = true;
+    },
+    icon: Info,
+    text: $t('ui.widgets.about'),
   },
 ]);
 
@@ -182,6 +191,7 @@ watch(
     </template> -->
     <template #extra>
       <RecoveryNotice />
+      <AboutDialog v-model:open="aboutOpen" />
       <AuthenticationLoginExpiredModal
         v-model:open="accessStore.loginExpired"
         :avatar

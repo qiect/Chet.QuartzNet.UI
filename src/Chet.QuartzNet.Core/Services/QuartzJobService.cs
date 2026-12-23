@@ -361,8 +361,33 @@ public class QuartzJobService : IQuartzJobService
             {
                 try
                 {
-                    // 检查作业是否已经有触发器
                     var jobKey = new JobKey(jobInfo.JobName, jobInfo.JobGroup);
+
+                    // 禁用作业既不加载，还要清理调度器中可能残留的作业/触发器，
+                    // 否则「存储已禁用但触发器仍在」会继续定时执行
+                    if (!jobInfo.IsEnabled)
+                    {
+                        if (await Scheduler.CheckExists(jobKey, cancellationToken))
+                        {
+                            await TryInterruptJobAsync(jobKey, cancellationToken);
+                            await Scheduler.DeleteJob(jobKey, cancellationToken);
+                            _logger.LogWarn(
+                                "ReloadNormalJobs",
+                                $"作业 {jobInfo.JobGroup}.{jobInfo.JobName} 处于禁用状态，已清理残留调度"
+                            );
+                        }
+                        else
+                        {
+                            _logger.LogInfo(
+                                "ReloadNormalJobs",
+                                "作业 {JobKey} 处于禁用状态，跳过重新加载",
+                                $"{jobInfo.JobGroup}.{jobInfo.JobName}"
+                            );
+                        }
+                        continue;
+                    }
+
+                    // 检查作业是否已经有触发器
                     var triggers = await Scheduler.GetTriggersOfJob(jobKey, cancellationToken);
 
                     if (triggers.Any())
@@ -372,17 +397,6 @@ public class QuartzJobService : IQuartzJobService
                             "作业 {JobKey} 已存在 {TriggerCount} 个触发器，跳过重新加载",
                             $"{jobInfo.JobGroup}.{jobInfo.JobName}",
                             triggers.Count
-                        );
-                        continue;
-                    }
-
-                    // 检查作业是否被禁用，如果是禁用状态，不重新加载
-                    if (!jobInfo.IsEnabled)
-                    {
-                        _logger.LogInfo(
-                            "ReloadNormalJobs",
-                            "作业 {JobKey} 处于禁用状态，跳过重新加载",
-                            $"{jobInfo.JobGroup}.{jobInfo.JobName}"
                         );
                         continue;
                     }
@@ -723,6 +737,13 @@ public class QuartzJobService : IQuartzJobService
                 return ApiResponseDto<bool>.ErrorResponse("无效的作业类型");
             }
 
+            // API 作业安全校验（目标地址、请求方法）
+            var apiValidation = await ValidateApiJobConfigurationAsync(jobDto, cancellationToken);
+            if (apiValidation != null)
+            {
+                return apiValidation;
+            }
+
             // 验证前置依赖（存在性、自依赖、循环依赖）
             var dependencyValidation = await ValidateDependenciesAsync(
                 jobDto.JobName,
@@ -856,6 +877,13 @@ public class QuartzJobService : IQuartzJobService
             if (!ValidateJobType(jobDto.JobClassOrApi, jobDto.JobType))
             {
                 return ApiResponseDto<bool>.ErrorResponse("无效的作业类型");
+            }
+
+            // API 作业安全校验（目标地址、请求方法）
+            var apiValidation = await ValidateApiJobConfigurationAsync(jobDto, cancellationToken);
+            if (apiValidation != null)
+            {
+                return apiValidation;
             }
 
             // 验证前置依赖（存在性、自依赖、循环依赖）
@@ -1218,6 +1246,16 @@ public class QuartzJobService : IQuartzJobService
             if (jobInfo == null)
             {
                 return ApiResponseDto<bool>.ErrorResponse("作业不存在");
+            }
+
+            // 禁用的作业不能被恢复：恢复会重新调度并写回「正常」状态，
+            // 造成「未启用但仍在定时执行」的幽灵调度
+            if (!jobInfo.IsEnabled)
+            {
+                return ApiResponseDto<bool>.ErrorResponse(
+                    "作业未启用，无法恢复，请先启用作业",
+                    "JOB_DISABLED"
+                );
             }
 
             // 调度器已停止：只恢复存储中的状态，启动调度器后会由重新加载流程接管
@@ -1985,16 +2023,15 @@ public class QuartzJobService : IQuartzJobService
                 nextRunTime = resolved ? nextFromTriggers : jobInfo.NextRunTime;
             }
 
-            // 更新作业执行时间
-            jobInfo.NextRunTime = nextRunTime;
-            if (previousRunTime.HasValue)
-            {
-                jobInfo.PreviousRunTime = previousRunTime;
-            }
-            jobInfo.UpdateTime = DateTime.Now;
-
-            // 保存到存储
-            var updateResult = await _jobStorage.UpdateJobAsync(jobInfo, cancellationToken);
+            // 仅更新执行时间字段，避免并发执行时整实体写回覆盖其他字段
+            var updateResult = await _jobStorage.UpdateJobExecutionTimesAsync(
+                jobName,
+                jobGroup,
+                nextRunTime,
+                previousRunTime,
+                DateTime.Now,
+                cancellationToken
+            );
             if (!updateResult)
             {
                 return ApiResponseDto<bool>.ErrorResponse("更新作业执行时间失败");
@@ -2083,6 +2120,39 @@ public class QuartzJobService : IQuartzJobService
     }
 
     /// <summary>
+    /// 校验 API 作业的安全配置，返回 null 表示校验通过
+    /// </summary>
+    private async Task<ApiResponseDto<bool>?> ValidateApiJobConfigurationAsync(
+        QuartzJobDto jobDto,
+        CancellationToken cancellationToken
+    )
+    {
+        if (jobDto.JobType != JobTypeEnum.API)
+        {
+            return null;
+        }
+
+        if (!ApiUrlValidator.IsAllowedMethod(jobDto.ApiMethod))
+        {
+            return ApiResponseDto<bool>.ErrorResponse(
+                $"不支持的API请求方法: {jobDto.ApiMethod}"
+            );
+        }
+
+        var validation = await ApiUrlValidator.ValidateAsync(
+            jobDto.JobClassOrApi,
+            cancellationToken,
+            _options.AllowPrivateNetwork
+        );
+        if (!validation.Success)
+        {
+            return ApiResponseDto<bool>.ErrorResponse(validation.Error);
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 验证作业类型是否有效
     /// </summary>
     /// <param name="jobType">作业类型字符串</param>
@@ -2138,6 +2208,16 @@ public class QuartzJobService : IQuartzJobService
         CancellationToken cancellationToken = default
     )
     {
+        // 兜底保护：未启用的作业绝不能进入调度器
+        if (!jobInfo.IsEnabled)
+        {
+            _logger.LogWarn(
+                "ScheduleJob",
+                $"作业 {jobInfo.JobGroup}.{jobInfo.JobName} 未启用，跳过调度"
+            );
+            return;
+        }
+
         // 确定作业类型
         Type jobType;
 
@@ -2412,6 +2492,31 @@ public class QuartzJobService : IQuartzJobService
             _logger.LogError(ex, "获取作业日志失败");
             return ApiResponseDto<PagedResponseDto<QuartzJobLog>>.ErrorResponse(
                 $"获取作业日志失败: {ex.Message}"
+            );
+        }
+    }
+
+    /// <summary>
+    /// 获取作业日志列表（仅列表字段）
+    /// </summary>
+    /// <param name="queryDto">查询条件</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>分页作业日志列表</returns>
+    public async Task<ApiResponseDto<PagedResponseDto<QuartzJobLogDto>>> GetJobLogListAsync(
+        QuartzJobLogQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    )
+    {
+        try
+        {
+            var result = await _jobStorage.GetJobLogListAsync(queryDto, cancellationToken);
+            return ApiResponseDto<PagedResponseDto<QuartzJobLogDto>>.SuccessResponse(result);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "获取作业日志列表失败");
+            return ApiResponseDto<PagedResponseDto<QuartzJobLogDto>>.ErrorResponse(
+                $"获取作业日志列表失败: {ex.Message}"
             );
         }
     }
@@ -2722,6 +2827,39 @@ public class QuartzJobService : IQuartzJobService
         {
             _logger.LogFailure("GetNotifications", ex);
             return ApiResponseDto<PagedResponseDto<QuartzNotificationDto>>.ErrorResponse(
+                $"获取通知消息列表失败: {ex.Message}"
+            );
+        }
+    }
+
+    /// <summary>
+    /// 获取通知消息列表（仅列表字段）
+    /// </summary>
+    /// <param name="queryDto">查询条件</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>通知消息列表</returns>
+    public async Task<
+        ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>
+    > GetNotificationListAsync(
+        NotificationQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    )
+    {
+        try
+        {
+            var result = await _jobStorage.GetNotificationListAsync(
+                queryDto,
+                cancellationToken
+            );
+            return ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>.SuccessResponse(
+                result,
+                "获取通知消息列表成功"
+            );
+        }
+        catch (Exception ex)
+        {
+            _logger.LogFailure("GetNotificationList", ex);
+            return ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>.ErrorResponse(
                 $"获取通知消息列表失败: {ex.Message}"
             );
         }

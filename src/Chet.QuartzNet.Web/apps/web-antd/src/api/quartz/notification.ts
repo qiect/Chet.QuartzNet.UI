@@ -38,14 +38,25 @@ export interface PushPlusConfigDto {
 export interface QuartzNotificationDto {
   notificationId: string;
   title: string;
-  content: string;
+  /** 通知正文：仅详情接口返回，列表接口不返回 */
+  content?: string;
   status: NotificationStatusEnum;
+  /** 错误信息：仅详情接口返回，列表接口不返回 */
   errorMessage?: string;
   triggeredBy?: string;
   createTime: string;
   sendTime?: string;
   duration?: number;
 }
+
+/**
+ * 列表行DTO：后端只返回表格列所需字段，
+ * 通知正文与错误信息需在打开详情时调用 getNotification 获取
+ */
+export type NotificationListItemDto = Omit<
+  QuartzNotificationDto,
+  'content' | 'errorMessage'
+>;
 
 // 通知查询DTO
 export interface NotificationQueryDto {
@@ -85,8 +96,8 @@ export const sendTestNotification = async (): Promise<ApiResponse<boolean>> => {
   return response;
 };
 
-// 获取通知消息列表
-export const getNotifications = async (queryDto: NotificationQueryDto): Promise<ApiResponse<PagedResponseDto<QuartzNotificationDto>>> => {
+// 获取通知消息列表（仅表格列字段）
+export const getNotifications = async (queryDto: NotificationQueryDto): Promise<ApiResponse<PagedResponseDto<NotificationListItemDto>>> => {
   const response = await requestClient.post('/api/quartz/GetNotifications', queryDto);
   return response;
 };

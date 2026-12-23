@@ -16,6 +16,7 @@ public class PushPlusNotificationService : INotificationService
 {
     private const string PushPlusApiUrl = "https://www.pushplus.plus/send";
     private const string PushPlusConfigKey = "PushPlusConfig";
+    private const string PushPlusHttpClientName = "PushPlus";
 
     /// <summary>
     /// HTML 通知卡片底部说明
@@ -463,23 +464,10 @@ public class PushPlusNotificationService : INotificationService
     {
         try
         {
-            // 创建HttpClient时配置显式禁用代理, 避免系统代理导致的连接问题
-            var handler = new HttpClientHandler
-            {
-                // 显式禁用代理, 解决127.0.0.1:7890连接拒绝问题
-                UseProxy = false,
-                // 禁用SSL验证（仅开发环境使用, 生产环境建议启用）
-                ServerCertificateCustomValidationCallback = (
-                    sender,
-                    cert,
-                    chain,
-                    sslPolicyErrors
-                ) => true,
-            };
-
-            using var httpClient = new HttpClient(handler);
-            httpClient.DefaultRequestHeaders.Add("User-Agent", "Chet.QuartzNet.UI");
-            httpClient.Timeout = TimeSpan.FromSeconds(30);
+            // 使用IHttpClientFactory管理的命名客户端，复用连接池且保持默认TLS证书校验
+            var httpClient = _httpClientFactory.CreateClient(PushPlusHttpClientName);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
 
             // 构建请求体
             var requestBody = new Dictionary<string, object?>
@@ -514,17 +502,17 @@ public class PushPlusNotificationService : INotificationService
             }
 
             // 发送请求
-            var response = await httpClient.PostAsJsonAsync(
+            using var response = await httpClient.PostAsJsonAsync(
                 PushPlusApiUrl,
                 requestBody,
-                cancellationToken
+                timeoutCts.Token
             );
             response.EnsureSuccessStatusCode();
 
             // 解析响应
             var responseBody = await response.Content.ReadFromJsonAsync<
                 Dictionary<string, object>
-            >();
+            >(timeoutCts.Token);
             if (responseBody == null || !responseBody.TryGetValue("code", out var codeObj))
             {
                 _logger.LogFailure("PushPlus通知", "PushPlus API响应格式错误");

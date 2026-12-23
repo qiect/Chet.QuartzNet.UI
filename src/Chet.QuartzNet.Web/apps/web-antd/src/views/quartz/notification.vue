@@ -26,6 +26,7 @@ import {
   Tag,
   Row,
   Col,
+  Spin,
   Tooltip,
   InputNumber,
   Alert,
@@ -46,12 +47,14 @@ import {
   savePushPlusConfig,
   sendTestNotification,
   getNotifications,
+  getNotification,
   deleteNotification,
   clearNotifications,
 } from '../../api/quartz/notification';
 import type {
   PushPlusConfigDto,
   QuartzNotificationDto,
+  NotificationListItemDto,
   NotificationQueryDto,
 } from '../../api/quartz/notification';
 // 导入可拖动 Modal 组合式函数
@@ -82,6 +85,8 @@ const saveLoading = ref(false);
 // 详情对话框
 const detailModalVisible = ref(false);
 const currentNotification = ref<QuartzNotificationDto | null>(null);
+// 详情正文按需加载：加载完成前不渲染正文区，避免先闪一屏空内容
+const detailLoading = ref(false);
 
 // 历史通知记录未保存模板类型，按内容特征推断格式后分别渲染
 const detailFormat = computed<NotificationContentFormat>(() =>
@@ -386,7 +391,7 @@ const savedSearch = (() => {
 })();
 
 // 构造 Vxe Grid 配置
-const gridOptions: VxeTableGridOptions<QuartzNotificationDto> = {
+const gridOptions: VxeTableGridOptions<NotificationListItemDto> = {
   id: 'quartz-notification-grid',
   columns: columns.value as any,
   height: 'auto',
@@ -652,12 +657,35 @@ const handleSendTest = async () => {
   }
 };
 
-// 查看详情
-const handleDetail = (notification: QuartzNotificationDto) => {
-  currentNotification.value = notification;
+// 查看详情：列表只带表格列字段，通知正文/错误信息在打开详情时单独拉取
+const handleDetail = async (notification: NotificationListItemDto) => {
+  // 先用列表行数据占位，元信息可直接展示
+  currentNotification.value = { ...notification };
   // 每次打开都回到渲染视图，避免沿用上一条记录的切换状态
   detailSourceVisible.value = false;
   detailModalVisible.value = true;
+  detailLoading.value = true;
+
+  try {
+    const response = await getNotification(notification.notificationId);
+    // 期间切换了详情对象则丢弃本次响应
+    if (
+      response.success &&
+      response.data &&
+      currentNotification.value?.notificationId === notification.notificationId
+    ) {
+      currentNotification.value = response.data;
+    }
+  } catch (error) {
+    message.error($t('page.quartz.notificationPage.loadDetailFailed'));
+    console.error($t('page.quartz.notificationPage.loadDetailFailed'), error);
+  } finally {
+    if (
+      currentNotification.value?.notificationId === notification.notificationId
+    ) {
+      detailLoading.value = false;
+    }
+  }
 };
 
 // 删除通知
@@ -1021,8 +1049,13 @@ onMounted(async () => {
             </DescriptionsItem>
           </Descriptions>
 
+          <!-- 正文按需加载中：避免先用列表字段渲染出空内容 -->
+          <div v-if="detailLoading" class="py-10 text-center">
+            <Spin />
+          </div>
+
           <!-- 内容区 -->
-          <div class="detail-body">
+          <div v-else class="detail-body">
             <section class="detail-section">
               <div class="section-title">
                 <span>{{ $t('page.quartz.notificationPage.notificationContent') }}</span>

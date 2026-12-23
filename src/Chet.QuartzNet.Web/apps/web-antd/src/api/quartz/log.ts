@@ -126,6 +126,27 @@ export interface LogResponseDto {
   skipReason?: string | null;
 }
 
+/**
+ * 列表行DTO：后端只返回表格列所需字段，
+ * 消息/异常/结果/参数等正文类字段需在打开详情时调用 getJobLog 获取
+ */
+export type LogListItemDto = Omit<
+  LogResponseDto,
+  | 'message'
+  | 'exception'
+  | 'errorMessage'
+  | 'errorStackTrace'
+  | 'result'
+  | 'jobData'
+  | 'triggerName'
+  | 'triggerGroup'
+  | 'triggeredBy'
+  | 'heartbeatTime'
+  | 'interruptedAt'
+  | 'createTime'
+  | 'fireTime'
+>;
+
 // 后端枚举在 STJ 宿主下是字符串（"Cron"/"Triggered"），在 Newtonsoft 宿主下会退化成数字（2），
 // 统一在接口边界归一化，页面里的字符串比较与文案映射才不会静默失效
 const TRIGGER_TYPE_VALUES: TriggerType[] = [
@@ -166,7 +187,7 @@ export function normalizeCompensationStatus(
 }
 
 // 缺失（null/undefined）保持原样，避免把「没有触发来源」错标成 Cron
-function normalizeLogDto(log: LogResponseDto): LogResponseDto {
+function normalizeLogDto<T extends LogResponseDto>(log: T): T {
   const raw = log as unknown as {
     compensationStatus?: unknown;
     triggerType?: unknown;
@@ -182,19 +203,19 @@ function normalizeLogDto(log: LogResponseDto): LogResponseDto {
     );
   }
 
-  return normalized;
+  return normalized as T;
 }
 
 /**
- * 获取日志列表
+ * 获取日志列表（仅表格列字段）
  * @param params 查询参数
  * @returns 日志列表分页数据
  */
 export async function getLogList(
   params: LogQueryParams
-): Promise<ApiResponse<PageResponse<LogResponseDto>>> {
+): Promise<ApiResponse<PageResponse<LogListItemDto>>> {
   const response = await requestClient.post<
-    ApiResponse<PageResponse<LogResponseDto>>
+    ApiResponse<PageResponse<LogListItemDto>>
   >('/api/quartz/GetJobLogs', params);
 
   if (response?.data && Array.isArray(response.data.items)) {

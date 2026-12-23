@@ -23,6 +23,7 @@ import {
   InputNumber,
   Modal,
   Popover,
+  Spin,
   Switch,
   Tag,
   Tooltip,
@@ -46,6 +47,7 @@ import {
 } from '../../api/quartz/log';
 import type {
   CompensationStatus,
+  LogListItemDto,
   LogQueryParams,
   LogResponseDto,
   TriggerType,
@@ -114,7 +116,7 @@ const sourceDetail = ref<LogResponseDto | null>(null);
 const nowTick = ref(Date.now());
 const hasRunningRows = ref(false);
 // 当前页数据快照，用于只探测运行中行的最终状态，不做整表反复刷新
-const currentRows = ref<LogResponseDto[]>([]);
+const currentRows = ref<LogListItemDto[]>([]);
 let tickerTimer: ReturnType<typeof setInterval> | null = null;
 let statusTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -137,6 +139,8 @@ const toggleNeedsAttention = async () => {
 // 详情对话框
 const detailModalVisible = ref(false);
 const logDetail = ref<LogResponseDto | null>(null);
+// 详情正文按需加载：加载完成前不渲染正文区，避免先闪一屏空内容
+const detailLoading = ref(false);
 
 // 执行时长格式化：根据毫秒数自动选择合适单位（ms/s/min/h）
 const formatDuration = (ms?: number | null) => {
@@ -324,7 +328,7 @@ let querySeq = 0;
 let lastQueryTotal = 0;
 
 // 构造 Vxe Grid 配置
-const gridOptions: VxeTableGridOptions<LogResponseDto> = {
+const gridOptions: VxeTableGridOptions<LogListItemDto> = {
   id: 'quartz-log-grid',
   columns: columns.value as any,
   height: 'auto',
@@ -715,33 +719,51 @@ const handleClear = () => {
   });
 };
 
-// 查看详情
-const handleDetail = async (log: LogResponseDto) => {
-  try {
-    logDetail.value = log;
-    detailModalVisible.value = true;
+// 查看详情：列表只带表格列字段，消息/异常/结果/参数等正文内容在打开详情时单独拉取
+const handleDetail = async (log: LogListItemDto) => {
+  // 先用列表行数据占位，避免弹窗空白
+  logDetail.value = { ...log };
+  detailModalVisible.value = true;
+  detailLoading.value = true;
 
-    // 补偿记录：按需拉取源记录的开始时间，用于「补偿自 ...」说明
-    if (log.triggerType === 'Recovery' && log.recoverySourceLogId) {
-      try {
-        const response = await getJobLog(log.recoverySourceLogId);
-        if (
-          response.success &&
-          response.data &&
-          logDetail.value?.logId === log.logId
-        ) {
-          logDetail.value = {
-            ...log,
-            recoverySourceStartTime: response.data.startTime,
-          };
-        }
-      } catch {
-        // 源记录不可用时保留原样
-      }
+  try {
+    const response = await getJobLog(log.logId);
+    // 期间切换了详情对象则丢弃本次响应
+    if (
+      response.success &&
+      response.data &&
+      logDetail.value?.logId === log.logId
+    ) {
+      logDetail.value = response.data;
     }
   } catch (error) {
     message.error($t('page.quartz.logPage.showDetailFailed'));
     console.log($t('page.quartz.logPage.showDetailFailed'), error);
+  } finally {
+    if (logDetail.value?.logId === log.logId) {
+      detailLoading.value = false;
+    }
+  }
+
+  // 补偿记录：按需拉取源记录的开始时间，用于「补偿自 ...」说明
+  if (log.triggerType === 'Recovery' && log.recoverySourceLogId) {
+    try {
+      const response = await getJobLog(log.recoverySourceLogId);
+      const current = logDetail.value;
+      if (
+        response.success &&
+        response.data &&
+        current &&
+        current.logId === log.logId
+      ) {
+        logDetail.value = {
+          ...current,
+          recoverySourceStartTime: response.data.startTime,
+        };
+      }
+    } catch {
+      // 源记录不可用时保留原样
+    }
   }
 };
 
@@ -1351,6 +1373,12 @@ onMounted(() => {
             </div>
           </div>
 
+          <!-- 正文按需加载中：避免先用列表字段渲染出空内容 -->
+          <div v-if="detailLoading" class="py-10 text-center">
+            <Spin />
+          </div>
+
+          <template v-else>
           <!-- 基础元数据 -->
           <Descriptions :column="3" size="small" bordered class="detail-desc">
             <DescriptionsItem :label="$t('page.quartz.logPage.executionDuration')" :span="1">
@@ -1492,6 +1520,7 @@ onMounted(() => {
               <pre class="code-panel">{{ formatJsonField(logDetail.jobData) }}</pre>
             </section>
           </div>
+          </template>
 
           <!-- 底部按钮 -->
           <div class="detail-footer">

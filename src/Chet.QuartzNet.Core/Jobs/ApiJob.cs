@@ -1,11 +1,15 @@
+using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Chet.QuartzNet.Core.Configuration;
 using Chet.QuartzNet.Core.Consts;
 using Chet.QuartzNet.Core.Helpers;
 using Chet.QuartzNet.Core.Interfaces;
 using Chet.QuartzNet.Models.Entities;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Quartz;
 
 namespace Chet.QuartzNet.Core.Jobs;
@@ -15,33 +19,121 @@ namespace Chet.QuartzNet.Core.Jobs;
 /// </summary>
 public class ApiJob : IJob
 {
+    /// <summary>
+    /// API 响应内容最大读取字节数（1 MB），避免大响应占用内存
+    /// </summary>
+    private const int MaxResponseContentBytes = 1024 * 1024;
+
     private readonly IJobStorage _jobStorage;
     private readonly ILogger<ApiJob> _logger;
+    private readonly bool _allowPrivateNetwork;
 
-    // 创建一个静态HttpClient实例, 避免频繁创建和销毁
-    private static readonly HttpClient _httpClient = new HttpClient
+    // 静态 HttpClient 按配置复用：默认仅公网，开启 AllowPrivateNetwork 后允许私有网段。
+    // 通过 ConnectCallback 在建立连接前再次校验目标 IP，防止 DNS 重绑定绕过校验；
+    // 禁用自动重定向，避免被重定向到禁止访问的地址。
+    // 勾选跳过 SSL 验证时使用不校验证书的客户端（仅建议内网/测试环境使用）。
+    private static readonly Lazy<HttpClient> _strictHttpClient = new(() =>
+        CreateHttpClient(allowPrivateNetwork: false)
+    );
+    private static readonly Lazy<HttpClient> _privateHttpClient = new(() =>
+        CreateHttpClient(allowPrivateNetwork: true)
+    );
+    private static readonly Lazy<HttpClient> _strictSslSkipHttpClient = new(() =>
+        CreateHttpClient(allowPrivateNetwork: false, skipSslValidation: true)
+    );
+    private static readonly Lazy<HttpClient> _privateSslSkipHttpClient = new(() =>
+        CreateHttpClient(allowPrivateNetwork: true, skipSslValidation: true)
+    );
+
+    private static HttpClient CreateHttpClient(
+        bool allowPrivateNetwork,
+        bool skipSslValidation = false
+    )
     {
-        // 设置足够大的超时时间，由CancellationTokenSource控制实际超时
-        Timeout = Timeout.InfiniteTimeSpan,
-    };
+        var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            ConnectCallback = (context, cancellationToken) =>
+                ConnectSafeAsync(context, cancellationToken, allowPrivateNetwork),
+        };
 
-    // 当需要跳过SSL验证时使用的处理程序
-    private static readonly HttpClientHandler _sslHandler = new HttpClientHandler
+        if (skipSslValidation)
+        {
+            handler.SslOptions.RemoteCertificateValidationCallback = (
+                sender,
+                cert,
+                chain,
+                sslPolicyErrors
+            ) => true;
+        }
+
+        return new HttpClient(handler)
+        {
+            // 设置足够大的超时时间，由CancellationTokenSource控制实际超时
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+    }
+
+    private static async ValueTask<Stream> ConnectSafeAsync(
+        SocketsHttpConnectionContext context,
+        CancellationToken cancellationToken,
+        bool allowPrivateNetwork
+    )
     {
-        ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => true,
-    };
+        var host = context.DnsEndPoint.Host;
+        var port = context.DnsEndPoint.Port;
+        var addresses = await ApiUrlValidator.ResolveAsync(host, cancellationToken);
+        if (addresses.Length == 0)
+        {
+            throw new HttpRequestException($"无法解析API目标主机: {host}");
+        }
 
-    // 使用处理程序的HttpClient实例（静态复用）
-    private static readonly HttpClient _sslHttpClient = new HttpClient(_sslHandler)
-    {
-        // 设置足够大的超时时间，由CancellationTokenSource控制实际超时
-        Timeout = Timeout.InfiniteTimeSpan,
-    };
+        if (addresses.Any(address => ApiUrlValidator.IsBlockedAddress(address, allowPrivateNetwork)))
+        {
+            throw new HttpRequestException(
+                allowPrivateNetwork
+                    ? "API目标地址不允许指向回环、链路本地或保留地址"
+                    : "API目标地址不允许指向内网、回环或保留地址"
+            );
+        }
 
-    public ApiJob(IJobStorage jobStorage, ILogger<ApiJob> logger)
+        Exception? lastException = null;
+        foreach (var address in addresses)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+            {
+                NoDelay = true,
+            };
+            try
+            {
+                await socket.ConnectAsync(address, port, cancellationToken);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (Exception ex)
+            {
+                socket.Dispose();
+                lastException = ex;
+            }
+        }
+
+        throw new HttpRequestException(
+            $"无法连接到API目标主机: {host}",
+            lastException
+        );
+    }
+
+    public ApiJob(
+        IJobStorage jobStorage,
+        ILogger<ApiJob> logger,
+        IOptions<QuartzUIOptions> options
+    )
     {
         _jobStorage = jobStorage;
         _logger = logger;
+        _allowPrivateNetwork = options.Value.AllowPrivateNetwork;
     }
 
     public async Task Execute(IJobExecutionContext context)
@@ -55,6 +147,16 @@ public class ApiJob : IJob
         {
             _logger.LogFailure("执行API作业", $"作业信息不存在 - {jobGroup}.{jobName}");
             throw new JobExecutionException("作业信息不存在");
+        }
+
+        // 检查作业是否已启用（执行层兜底，手动触发也不允许执行未启用作业）
+        if (!jobInfo.IsEnabled)
+        {
+            _logger.LogWarn(
+                "执行API作业",
+                $"作业执行被跳过, 作业未启用 - {jobGroup}.{jobName}"
+            );
+            throw new JobExecutionException($"作业 {jobGroup}.{jobName} 未启用，本次执行被跳过");
         }
 
         // 检查作业是否被暂停（手动触发时允许执行暂停中的作业）
@@ -98,16 +200,38 @@ public class ApiJob : IJob
                 throw new InvalidOperationException("API请求方法不能为空");
             }
 
-            // 选择合适的HttpClient实例, 不修改共享实例的属性
-            var httpClient =
-                jobInfo.SkipSslValidation && jobInfo.JobClassOrApi.StartsWith("https://")
-                    ? _sslHttpClient
-                    : _httpClient;
+            if (!ApiUrlValidator.IsAllowedMethod(jobInfo.ApiMethod))
+            {
+                throw new InvalidOperationException($"不支持的API请求方法: {jobInfo.ApiMethod}");
+            }
+
+            // 执行前再次校验目标地址，拒绝禁止访问的地址与非法 URL
+            var urlValidation = await ApiUrlValidator.ValidateAsync(
+                jobInfo.JobClassOrApi,
+                context.CancellationToken,
+                _allowPrivateNetwork
+            );
+            if (!urlValidation.Success)
+            {
+                throw new InvalidOperationException(urlValidation.Error);
+            }
+
+            var skipSslValidation =
+                jobInfo.SkipSslValidation
+                && jobInfo.JobClassOrApi.Trim()
+                    .StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            if (skipSslValidation)
+            {
+                _logger.LogWarn(
+                    "执行API作业",
+                    $"作业配置了跳过SSL验证，本次请求不校验服务器证书: {jobGroup}.{jobName}"
+                );
+            }
 
             // 创建请求消息
             var request = new HttpRequestMessage(
-                new HttpMethod(jobInfo.ApiMethod.ToUpper()),
-                jobInfo.JobClassOrApi
+                new HttpMethod(jobInfo.ApiMethod.Trim().ToUpperInvariant()),
+                jobInfo.JobClassOrApi.Trim()
             );
 
             // 添加请求头
@@ -180,13 +304,23 @@ public class ApiJob : IJob
             );
 
             // 发送请求
+            var httpClient = (_allowPrivateNetwork, skipSslValidation) switch
+            {
+                (true, true) => _privateSslSkipHttpClient.Value,
+                (true, false) => _privateHttpClient.Value,
+                (false, true) => _strictSslSkipHttpClient.Value,
+                (false, false) => _strictHttpClient.Value,
+            };
             using var response = await httpClient.SendAsync(request, linkedCts.Token);
-
-            // 读取响应内容
-            var responseContent = await response.Content.ReadAsStringAsync();
 
             // 检查响应状态码
             response.EnsureSuccessStatusCode();
+
+            // 限制响应体大小，避免大响应占用内存
+            var responseContent = await ReadResponseContentAsync(
+                response,
+                linkedCts.Token
+            );
 
             context.Result = responseContent;
 
@@ -220,5 +354,43 @@ public class ApiJob : IJob
             // 释放CancellationTokenSource资源
             cts?.Dispose();
         }
+    }
+
+    private static async Task<string> ReadResponseContentAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken
+    )
+    {
+        if (response.Content == null)
+        {
+            return string.Empty;
+        }
+
+        var contentLength = response.Content.Headers.ContentLength;
+        if (contentLength.HasValue && contentLength.Value > MaxResponseContentBytes)
+        {
+            throw new InvalidOperationException(
+                $"API响应内容超过最大限制 {MaxResponseContentBytes} 字节"
+            );
+        }
+
+        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        var totalRead = 0;
+        int read;
+        while ((read = await stream.ReadAsync(chunk, cancellationToken)) > 0)
+        {
+            totalRead += read;
+            if (totalRead > MaxResponseContentBytes)
+            {
+                throw new InvalidOperationException(
+                    $"API响应内容超过最大限制 {MaxResponseContentBytes} 字节"
+                );
+            }
+            buffer.Write(chunk, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 }

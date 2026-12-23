@@ -40,13 +40,16 @@ description: 对比文件存储与数据库存储，了解支持的数据库、�
 
 ```text
 App_Data/QuartzJobs/
-├── jobs.json           # 作业定义与状态
-├── logs.json           # 执行日志
-├── notifications.json  # 通知历史
-└── settings.json       # 系统设置
+├── jobs.json                # 作业定义与状态
+├── logs.json                # 执行日志快照
+├── logs.journal.jsonl       # 日志追加文件（新增/更新记录，定期合并回 logs.json）
+├── notification.json        # 通知历史
+├── setting.json             # 系统设置
+└── Backup/                  # 自动备份（EnableFileBackup 开启时）
 ```
 
 - 首次启动自动创建目录与文件；
+- 日志写入采用追加文件 + 定期压缩：每次执行日志新增/更新先按行写入 `logs.journal.jsonl`，达到阈值后合并回 `logs.json`，避免高频写入时反复整份序列化；
 - 升级版本时自动兼容旧数据，新增字段默认为空；
 - 迁移前建议先停止应用并备份整个目录。
 
@@ -136,13 +139,9 @@ dotnet add package Chet.QuartzNet.EFCore.SQLite
 | `quartz_settings` | 系统设置（键值） |
 | `quartz_notifications` | 通知发送历史 |
 
-数据库表由 EF Core 迁移自动创建与升级。升级 NuGet 包后，如包含结构变更，需要执行：
+数据库表由 EF Core 迁移自动创建与升级：应用启动时 `EFCoreJobStorage.InitializeAsync()` 会调用 `Database.MigrateAsync()` 应用扩展包内已包含的迁移，无需手动执行 `dotnet ef database update`。
 
-```bash
-dotnet ef database update
-```
-
-> 数据库结构变更通常由 EFCore 扩展包提供。升级主包时请同步升级对应扩展包，否则新增字段可能写入失败。
+> 数据库结构变更由 EFCore 扩展包提供。升级主包时请同步升级对应扩展包，否则新增字段可能写入失败。
 
 ### 3.4 适用建议
 

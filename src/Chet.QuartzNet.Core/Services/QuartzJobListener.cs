@@ -189,20 +189,16 @@ namespace Chet.QuartzNet.Core.Services
                     cancellationToken
                 );
 
-                // 发送推送通知
-                var notificationService = scope.ServiceProvider.GetService<INotificationService>();
-                if (notificationService != null)
-                {
-                    await notificationService.SendJobExecutionNotificationAsync(
-                        context.JobDetail.Key.Name,
-                        context.JobDetail.Key.Group,
-                        executionException == null,
-                        jobLog.Message ?? string.Empty,
-                        jobLog.Duration ?? 0,
-                        jobLog.ErrorMessage,
-                        cancellationToken
-                    );
-                }
+                // 发送推送通知：入队后由后台服务发送，避免外部 HTTP 超时拖住 Quartz 执行线程
+                var notificationQueue = scope.ServiceProvider.GetService<INotificationQueue>();
+                notificationQueue?.EnqueueJobExecution(
+                    context.JobDetail.Key.Name,
+                    context.JobDetail.Key.Group,
+                    executionException == null,
+                    jobLog.Message ?? string.Empty,
+                    jobLog.Duration ?? 0,
+                    jobLog.ErrorMessage
+                );
 
                 _logger.LogSuccess(
                     "作业执行完成",
@@ -330,6 +326,18 @@ namespace Chet.QuartzNet.Core.Services
                         context.JobDetail.Key.Group,
                         cancellationToken
                     );
+
+                    // 未启用的作业不执行：即使存在残留触发器，也在这里拦截并记为跳过
+                    if (jobInfo != null && !jobInfo.IsEnabled)
+                    {
+                        await WriteSkippedLogAsync(
+                            jobStorage,
+                            context,
+                            triggerType,
+                            $"作业未启用，本次执行已跳过 - {context.JobDetail.Key.Group}.{context.JobDetail.Key.Name}",
+                            cancellationToken
+                        );
+                    }
 
                     if (jobInfo != null && jobInfo.Status == JobStatus.Paused)
                     {

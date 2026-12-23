@@ -232,9 +232,19 @@ public static class ServiceCollectionExtensions
 
         // 添加HTTP客户端支持
         services.AddHttpClient();
+        services.AddHttpClient(
+            "PushPlus",
+            client =>
+            {
+                client.DefaultRequestHeaders.Add("User-Agent", "Chet.QuartzNet.UI");
+                client.Timeout = TimeSpan.FromSeconds(30);
+            }
+        );
 
-        // 注册推送通知服务
+        // 注册推送通知服务与后台发送队列
         services.TryAddScoped<INotificationService, PushPlusNotificationService>();
+        services.TryAddSingleton<INotificationQueue, NotificationDispatchQueue>();
+        services.AddHostedService<NotificationDispatchHostedService>();
 
         services.AddQuartz(q =>
         {
@@ -291,11 +301,6 @@ public static class ServiceCollectionExtensions
         QuartzUIOptions options
     )
     {
-        if (!options.EnableJwtAuth)
-        {
-            return;
-        }
-
         services
             .AddAuthentication(authOptions =>
             {

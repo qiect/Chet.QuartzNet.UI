@@ -49,13 +49,13 @@ cd MyQuartzApp
 ### 3.2 安装包
 
 ```bash
-dotnet add package Chet.QuartzNet.UI --version 2.8.1
+dotnet add package Chet.QuartzNet.UI --version 2.8.2
 ```
 
 数据库存储再安装对应扩展包，版本保持一致：
 
 ```bash
-dotnet add package Chet.QuartzNet.EFCore.SQLite --version 2.8.1
+dotnet add package Chet.QuartzNet.EFCore.SQLite --version 2.8.2
 ```
 
 ### 3.3 注册服务

@@ -3,7 +3,8 @@ using Chet.QuartzNet.Models.Entities;
 namespace Chet.QuartzNet.Models.DTOs;
 
 /// <summary>
-/// Quartz作业日志DTO
+/// Quartz作业日志列表项DTO
+/// 仅包含列表页表格列所需字段，消息、异常、结果、参数等正文类字段由详情接口单独返回
 /// </summary>
 public class QuartzJobLogDto
 {
@@ -28,6 +29,11 @@ public class QuartzJobLogDto
     public LogStatus Status { get; set; }
 
     /// <summary>
+    /// 触发来源
+    /// </summary>
+    public TriggerType TriggerType { get; set; }
+
+    /// <summary>
     /// 执行开始时间
     /// </summary>
     public DateTime StartTime { get; set; }
@@ -43,62 +49,50 @@ public class QuartzJobLogDto
     public long? Duration { get; set; }
 
     /// <summary>
-    /// 执行结果消息
-    /// </summary>
-    public string? Message { get; set; }
-
-    /// <summary>
-    /// 异常信息
-    /// </summary>
-    public string? Exception { get; set; }
-
-    /// <summary>
-    /// 执行参数
-    /// </summary>
-    public string? JobData { get; set; }
-
-    /// <summary>
-    /// 创建时间
-    /// </summary>
-    public DateTime CreateTime { get; set; }
-
-    /// <summary>
-    /// 触发来源
-    /// </summary>
-    public TriggerType TriggerType { get; set; }
-
-    /// <summary>
-    /// 操作人
-    /// </summary>
-    public string? TriggeredBy { get; set; }
-
-    /// <summary>
-    /// 补偿来源日志ID
-    /// </summary>
-    public Guid? RecoverySourceLogId { get; set; }
-
-    /// <summary>
-    /// 第几次尝试
-    /// </summary>
-    public int RecoveryAttempt { get; set; }
-
-    /// <summary>
-    /// 最后心跳时间
-    /// </summary>
-    public DateTime? HeartbeatTime { get; set; }
-
-    /// <summary>
-    /// 判定中断的时间
-    /// </summary>
-    public DateTime? InterruptedAt { get; set; }
-
-    /// <summary>
-    /// 补偿状态
+    /// 补偿状态（列表「重新执行」按钮的可用性依赖该字段）
     /// </summary>
     public CompensationStatus CompensationStatus { get; set; }
 
     /// <summary>
-    /// 跳过补偿的原因
+    /// 第几次尝试（列表「触发来源」气泡展示）
+    /// </summary>
+    public int RecoveryAttempt { get; set; }
+
+    /// <summary>
+    /// 补偿来源日志ID（列表「触发来源」气泡按需加载源记录）
+    /// </summary>
+    public Guid? RecoverySourceLogId { get; set; }
+
+    /// <summary>
+    /// 跳过补偿的原因（列表「中断」状态悬浮说明依赖手动中断前缀）
     /// </summary>
     public string? SkipReason { get; set; }
+}
+
+/// <summary>
+/// 作业日志列表项映射
+/// </summary>
+public static class QuartzJobLogDtoMapper
+{
+    /// <summary>
+    /// 将作业日志实体映射为列表项DTO，丢弃正文类大字段
+    /// </summary>
+    public static QuartzJobLogDto ToListItemDto(this QuartzJobLog log)
+    {
+        return new QuartzJobLogDto
+        {
+            LogId = log.LogId,
+            JobName = log.JobName,
+            JobGroup = log.JobGroup,
+            Status = log.Status,
+            TriggerType = log.TriggerType,
+            StartTime = log.StartTime,
+            EndTime = log.EndTime,
+            Duration = log.Duration,
+            CompensationStatus = log.CompensationStatus,
+            RecoveryAttempt = log.RecoveryAttempt,
+            RecoverySourceLogId = log.RecoverySourceLogId,
+            SkipReason = log.SkipReason,
+        };
+    }
 }

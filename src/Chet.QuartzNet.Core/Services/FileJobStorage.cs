@@ -27,6 +27,16 @@ public class FileJobStorage : IJobStorage
     public const string LogsFileName = "logs.json";
 
     /// <summary>
+    /// 日志追加文件名（按行追加写入新增/更新记录，定期合并回 logs.json）
+    /// </summary>
+    public const string LogsJournalFileName = FileLogJournal.FileName;
+
+    /// <summary>
+    /// 日志追加文件达到该大小时触发压缩，合并回 logs.json
+    /// </summary>
+    private const long LogJournalCompactionBytes = 1024 * 1024;
+
+    /// <summary>
     /// 设置数据文件名
     /// </summary>
     public const string SettingsFileName = "setting.json";
@@ -55,6 +65,11 @@ public class FileJobStorage : IJobStorage
     /// 日志数据文件路径
     /// </summary>
     private readonly string _logsFilePath;
+
+    /// <summary>
+    /// 日志追加文件路径
+    /// </summary>
+    private readonly string _logsJournalPath;
 
     /// <summary>
     /// 设置数据文件路径
@@ -89,6 +104,7 @@ public class FileJobStorage : IJobStorage
         // 构建文件路径
         _jobsFilePath = Path.Combine(_options.FileStoragePath, JobsFileName);
         _logsFilePath = Path.Combine(_options.FileStoragePath, LogsFileName);
+        _logsJournalPath = Path.Combine(_options.FileStoragePath, LogsJournalFileName);
         _settingsFilePath = Path.Combine(_options.FileStoragePath, SettingsFileName);
         _notificationsFilePath = Path.Combine(_options.FileStoragePath, NotificationsFileName);
 
@@ -196,6 +212,49 @@ public class FileJobStorage : IJobStorage
             catch (Exception ex)
             {
                 _logger.LogFailure("更新作业", ex);
+                return Task.FromResult(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 仅更新作业的执行时间字段，避免整实体覆盖导致其他字段丢失
+    /// </summary>
+    public Task<bool> UpdateJobExecutionTimesAsync(
+        string jobName,
+        string jobGroup,
+        DateTime? nextRunTime,
+        DateTime? previousRunTime,
+        DateTime? updateTime,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var lockObject = GetFileLock(_jobsFilePath);
+        lock (lockObject)
+        {
+            try
+            {
+                var jobs = LoadJobsCore();
+                var job = jobs.FirstOrDefault(j =>
+                    j.JobName == jobName && j.JobGroup == jobGroup
+                );
+                if (job == null)
+                {
+                    return Task.FromResult(false);
+                }
+
+                job.NextRunTime = nextRunTime;
+                if (previousRunTime.HasValue)
+                {
+                    job.PreviousRunTime = previousRunTime;
+                }
+                job.UpdateTime = updateTime ?? DateTime.Now;
+                SaveJobsCore(jobs);
+                return Task.FromResult(true);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogFailure("更新作业执行时间", ex);
                 return Task.FromResult(false);
             }
         }
@@ -483,10 +542,8 @@ public class FileJobStorage : IJobStorage
         {
             try
             {
-                // 读取与写入在同一把锁内完成，避免并发执行时日志被覆盖丢失
-                var logs = LoadLogsCore(throwOnError: true);
-                logs.Add(jobLog);
-                SaveLogsCore(logs);
+                // 以追加方式写入 logs.journal.jsonl，避免每次写入都全量反序列化并重写 logs.json
+                AppendLogCore(jobLog);
 
                 _logger.LogSuccess("添加作业日志", $"作业日志Id: {jobLog.LogId}");
                 return Task.FromResult(true);
@@ -626,6 +683,24 @@ public class FileJobStorage : IJobStorage
             _logger.LogFailure("获取作业日志列表", ex);
             return new PagedResponseDto<QuartzJobLog>();
         }
+    }
+
+    /// <summary>
+    /// 获取作业日志列表（仅列表字段）
+    /// </summary>
+    public async Task<PagedResponseDto<QuartzJobLogDto>> GetJobLogListAsync(
+        QuartzJobLogQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var result = await GetJobLogsAsync(queryDto, cancellationToken);
+        return new PagedResponseDto<QuartzJobLogDto>
+        {
+            Items = result.Items.Select(log => log.ToListItemDto()).ToList(),
+            TotalCount = result.TotalCount,
+            PageIndex = result.PageIndex,
+            PageSize = result.PageSize,
+        };
     }
 
     /// <summary>
@@ -863,19 +938,9 @@ public class FileJobStorage : IJobStorage
         {
             try
             {
-                var logs = LoadLogsCore(throwOnError: true);
-                var index = logs.FindIndex(l => l.LogId == jobLog.LogId);
-                if (index < 0)
-                {
-                    _logger.LogWarn(
-                        "更新作业日志",
-                        $"未找到日志记录，收尾结果未写入: {jobLog.LogId}, 状态: {jobLog.Status}"
-                    );
-                    return Task.FromResult(false);
-                }
-
-                logs[index] = jobLog;
-                SaveLogsCore(logs);
+                // 追加更新后的完整记录，读取时按 LogId 覆盖旧记录；
+                // 调用方传入的日志均来自存储查询结果，无需为校验存在性再全量读取文件
+                AppendLogCore(jobLog);
                 return Task.FromResult(true);
             }
             catch (Exception ex)
@@ -907,22 +972,22 @@ public class FileJobStorage : IJobStorage
             {
                 var idSet = logIds.ToHashSet();
                 var logs = LoadLogsCore(throwOnError: true);
-                var updated = 0;
+                var updatedLogs = new List<QuartzJobLog>();
                 foreach (var log in logs)
                 {
                     if (idSet.Contains(log.LogId) && log.Status == LogStatus.Running)
                     {
                         log.HeartbeatTime = heartbeatTime;
-                        updated++;
+                        updatedLogs.Add(log);
                     }
                 }
 
-                if (updated > 0)
+                if (updatedLogs.Count > 0)
                 {
-                    SaveLogsCore(logs);
+                    AppendLogsCore(updatedLogs);
                 }
 
-                return Task.FromResult(updated);
+                return Task.FromResult(updatedLogs.Count);
             }
             catch (Exception ex)
             {
@@ -991,7 +1056,7 @@ public class FileJobStorage : IJobStorage
                 log.Message = reason;
                 log.InstanceId = string.IsNullOrEmpty(log.InstanceId) ? instanceId : log.InstanceId;
 
-                SaveLogsCore(logs);
+                AppendLogCore(log);
                 return Task.FromResult(true);
             }
             catch (Exception ex)
@@ -1027,7 +1092,7 @@ public class FileJobStorage : IJobStorage
                 }
 
                 log.CompensationStatus = CompensationStatus.Triggered;
-                SaveLogsCore(logs);
+                AppendLogCore(log);
                 return Task.FromResult(true);
             }
             catch (Exception ex)
@@ -1064,7 +1129,7 @@ public class FileJobStorage : IJobStorage
                 log.CompensationStatus = status;
                 log.CompensationLogId = compensationLogId;
                 log.SkipReason = reason;
-                SaveLogsCore(logs);
+                AppendLogCore(log);
                 return Task.FromResult(true);
             }
             catch (Exception ex)
@@ -1219,10 +1284,10 @@ public class FileJobStorage : IJobStorage
                 await SaveJobsAsync(new List<QuartzJobInfo>());
             }
 
-            // 检查日志文件是否存在，不存在则创建
+            // 检查日志文件是否存在，不存在则创建（如存在追加日志则一并合并）
             if (!File.Exists(_logsFilePath))
             {
-                await SaveLogsAsync(new List<QuartzJobLog>());
+                await SaveLogsAsync(LoadLogsCore());
             }
 
             // 检查设置文件是否存在，不存在则创建
@@ -1355,25 +1420,9 @@ public class FileJobStorage : IJobStorage
     {
         try
         {
-            if (!File.Exists(_logsFilePath))
-            {
-                return new List<QuartzJobLog>();
-            }
-
-            // 使用FileStream并设置FileShare参数，允许并发读取
-            using var stream = new FileStream(
-                _logsFilePath,
-                FileMode.Open,
-                FileAccess.Read,
-                // 允许其他进程/线程读写并允许后续原子替换删除该文件
-                FileShare.ReadWrite | FileShare.Delete
-            );
-            using var reader = new StreamReader(stream);
-            var json = reader.ReadToEnd();
-            return JsonSerializer.Deserialize<List<QuartzJobLog>>(
-                    json,
-                    JsonSerializationConfig.JsonOptions()
-                ) ?? new List<QuartzJobLog>();
+            var logs = LoadLogsSnapshotCore();
+            FileLogJournal.Apply(logs, _logsJournalPath, JsonSerializationConfig.JsonOptions());
+            return logs;
         }
         catch (Exception ex)
         {
@@ -1385,6 +1434,32 @@ public class FileJobStorage : IJobStorage
 
             return new List<QuartzJobLog>();
         }
+    }
+
+    /// <summary>
+    /// 读取 logs.json 快照（不含追加日志）
+    /// </summary>
+    private List<QuartzJobLog> LoadLogsSnapshotCore()
+    {
+        if (!File.Exists(_logsFilePath))
+        {
+            return new List<QuartzJobLog>();
+        }
+
+        // 使用FileStream并设置FileShare参数，允许并发读取
+        using var stream = new FileStream(
+            _logsFilePath,
+            FileMode.Open,
+            FileAccess.Read,
+            // 允许其他进程/线程读写并允许后续原子替换删除该文件
+            FileShare.ReadWrite | FileShare.Delete
+        );
+        using var reader = new StreamReader(stream);
+        var json = reader.ReadToEnd();
+        return JsonSerializer.Deserialize<List<QuartzJobLog>>(
+                json,
+                JsonSerializationConfig.JsonOptions()
+            ) ?? new List<QuartzJobLog>();
     }
 
     private Task SaveLogsAsync(List<QuartzJobLog> logs)
@@ -1411,6 +1486,59 @@ public class FileJobStorage : IJobStorage
 
         // 先写临时文件再原子替换，避免读取方看到写了一半的内容
         WriteFileAtomically(_logsFilePath, json);
+
+        // 快照已包含追加日志的最新状态，删除追加文件避免旧记录被重复应用
+        if (File.Exists(_logsJournalPath))
+        {
+            File.Delete(_logsJournalPath);
+        }
+    }
+
+    /// <summary>
+    /// 追加一条日志新增/更新记录（调用方需持有日志文件锁）
+    /// </summary>
+    private void AppendLogCore(QuartzJobLog log)
+    {
+        AppendLogsCore(new[] { log });
+    }
+
+    /// <summary>
+    /// 批量追加日志新增/更新记录（调用方需持有日志文件锁）
+    /// </summary>
+    private void AppendLogsCore(IEnumerable<QuartzJobLog> logs)
+    {
+        FileLogJournal.Append(_logsJournalPath, logs, JsonSerializationConfig.JsonOptions());
+        CompactLogsIfNeededCore();
+    }
+
+    /// <summary>
+    /// 追加日志达到阈值时合并回 logs.json，避免追加文件无限增长
+    /// （调用方需持有日志文件锁）
+    /// </summary>
+    private void CompactLogsIfNeededCore()
+    {
+        try
+        {
+            if (!File.Exists(_logsJournalPath))
+            {
+                return;
+            }
+
+            var journalLength = new FileInfo(_logsJournalPath).Length;
+            if (journalLength < LogJournalCompactionBytes)
+            {
+                return;
+            }
+
+            var logs = LoadLogsCore(throwOnError: true);
+            SaveLogsCore(logs);
+            _logger.LogInfo("压缩作业日志", "追加日志已合并到 logs.json，共 {Count} 条", logs.Count);
+        }
+        catch (Exception ex)
+        {
+            // 压缩失败不影响已写入追加文件的日志，下次写入或重启后会再次尝试
+            _logger.LogFailure("压缩作业日志", ex);
+        }
     }
 
     /// <summary>
@@ -2235,6 +2363,35 @@ public class FileJobStorage : IJobStorage
     }
 
     /// <summary>
+    /// 获取通知消息列表（仅列表字段）
+    /// </summary>
+    public async Task<PagedResponseDto<QuartzNotificationListItemDto>> GetNotificationListAsync(
+        NotificationQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var result = await GetNotificationsAsync(queryDto, cancellationToken);
+        return new PagedResponseDto<QuartzNotificationListItemDto>
+        {
+            Items = result
+                .Items.Select(n => new QuartzNotificationListItemDto
+                {
+                    NotificationId = n.NotificationId,
+                    Title = n.Title,
+                    Status = n.Status,
+                    TriggeredBy = n.TriggeredBy,
+                    CreateTime = n.CreateTime,
+                    SendTime = n.SendTime,
+                    Duration = n.Duration,
+                })
+                .ToList(),
+            TotalCount = result.TotalCount,
+            PageIndex = result.PageIndex,
+            PageSize = result.PageSize,
+        };
+    }
+
+    /// <summary>
     /// 删除通知消息
     /// </summary>
     /// <param name="notificationId">通知ID</param>
@@ -2421,8 +2578,11 @@ public class FileJobStorage : IJobStorage
             if (newLogs.Count == 0)
                 return 0;
 
-            existingLogs.AddRange(newLogs);
-            await SaveLogsAsync(existingLogs);
+            var lockObject = GetFileLock(_logsFilePath);
+            lock (lockObject)
+            {
+                AppendLogsCore(newLogs);
+            }
 
             _logger.LogSuccess("批量添加日志", "成功插入 {Count} 条，跳过 {Skipped} 条",
                 newLogs.Count, logs.Count - newLogs.Count);

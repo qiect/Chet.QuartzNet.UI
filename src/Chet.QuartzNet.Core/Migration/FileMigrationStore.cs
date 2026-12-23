@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Chet.QuartzNet.Core.Configuration;
+using Chet.QuartzNet.Core.Helpers;
 using Chet.QuartzNet.Core.Interfaces;
 using Chet.QuartzNet.Models.DTOs;
 using Chet.QuartzNet.Models.Entities;
@@ -17,6 +18,7 @@ public sealed class FileMigrationStore : IMigrationStore
     {
         "jobs.json",
         "logs.json",
+        FileLogJournal.FileName,
         "setting.json",
         "notification.json",
     };
@@ -161,10 +163,12 @@ public sealed class FileMigrationStore : IMigrationStore
                 ).Count;
                 break;
             case MigrationEntity.Logs:
-                count = await CountJsonArrayAsync<QuartzJobLog>(
-                    GetFilePath(entity),
-                    cancellationToken
-                );
+                count = File.Exists(LogsJournalPath)
+                    ? (await ReadMergedLogsAsync(cancellationToken)).Count
+                    : await CountJsonArrayAsync<QuartzJobLog>(
+                        GetFilePath(entity),
+                        cancellationToken
+                    );
                 break;
             case MigrationEntity.Notifications:
                 count = await CountJsonArrayAsync<QuartzNotification>(
@@ -211,6 +215,18 @@ public sealed class FileMigrationStore : IMigrationStore
         CancellationToken cancellationToken = default
     )
     {
+        // 存在追加日志时合并读取，避免遗漏尚未压缩回 logs.json 的最新日志
+        if (File.Exists(LogsJournalPath))
+        {
+            var merged = await ReadMergedLogsAsync(cancellationToken);
+            return new MigrationPage<QuartzJobLog>
+            {
+                Offset = offset,
+                Total = merged.Count,
+                Items = merged.Skip(offset).Take(pageSize).ToList(),
+            };
+        }
+
         var total = (int)await CountAsync(MigrationEntity.Logs, cancellationToken);
         var cursor = GetLogCursor();
         var items = await cursor.ReadAsync(offset, pageSize, cancellationToken);
@@ -361,7 +377,7 @@ public sealed class FileMigrationStore : IMigrationStore
             case MigrationEntity.Logs:
             {
                 var logKeys = keys.Select(k => Guid.TryParse(k, out var id) ? id : Guid.Empty).ToHashSet();
-                var logs = await ReadListAsync<QuartzJobLog>(GetFilePath(entity), cancellationToken);
+                var logs = await ReadMergedLogsAsync(cancellationToken);
                 return logs.Count(l => logKeys.Contains(l.LogId));
             }
             case MigrationEntity.Notifications:
@@ -450,6 +466,35 @@ public sealed class FileMigrationStore : IMigrationStore
                 _ => throw new ArgumentOutOfRangeException(nameof(entity)),
             }
         );
+
+    private string LogsJournalPath => FileLogJournal.GetPathByDirectory(_basePath);
+
+    /// <summary>
+    /// 读取 logs.json 快照并应用追加日志，得到完整的日志列表
+    /// </summary>
+    private async Task<List<QuartzJobLog>> ReadMergedLogsAsync(CancellationToken cancellationToken)
+    {
+        var logs = await ReadListAsync<QuartzJobLog>(
+            GetFilePath(MigrationEntity.Logs),
+            cancellationToken
+        );
+        if (File.Exists(LogsJournalPath))
+        {
+            try
+            {
+                FileLogJournal.Apply(logs, LogsJournalPath, _jsonOptions);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(
+                    $"文件存储追加日志格式无效：{LogsJournalPath}，{ex.Message}",
+                    ex
+                );
+            }
+        }
+
+        return logs;
+    }
 
     private async Task<List<T>> ReadListAsync<T>(string path, CancellationToken cancellationToken)
     {

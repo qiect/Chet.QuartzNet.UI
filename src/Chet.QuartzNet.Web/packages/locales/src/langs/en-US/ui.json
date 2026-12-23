@@ -75,6 +75,7 @@
   "widgets": {
     "document": "Official Docs",
     "qa": "Q&A",
+    "about": "About",
     "setting": "Settings",
     "logoutTip": "Do you want to logout?",
     "viewAll": "View All Messages",

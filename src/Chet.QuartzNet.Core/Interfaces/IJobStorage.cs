@@ -25,6 +25,19 @@ public interface IJobStorage
     Task<bool> UpdateJobAsync(QuartzJobInfo jobInfo, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 仅更新作业的执行时间字段（NextRunTime/PreviousRunTime/UpdateTime），
+    /// 避免并发执行时整实体覆盖导致其他字段丢失更新。
+    /// </summary>
+    Task<bool> UpdateJobExecutionTimesAsync(
+        string jobName,
+        string jobGroup,
+        DateTime? nextRunTime,
+        DateTime? previousRunTime,
+        DateTime? updateTime,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// 删除作业
     /// </summary>
     /// <param name="jobName">作业名称</param>
@@ -98,6 +111,14 @@ public interface IJobStorage
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>作业日志列表</returns>
     Task<PagedResponseDto<QuartzJobLog>> GetJobLogsAsync(
+        QuartzJobLogQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// 获取作业日志列表（仅列表字段，不读取消息/异常/结果等大字段）
+    /// </summary>
+    Task<PagedResponseDto<QuartzJobLogDto>> GetJobLogListAsync(
         QuartzJobLogQueryDto queryDto,
         CancellationToken cancellationToken = default
     );
@@ -373,6 +394,14 @@ public interface IJobStorage
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>分页通知消息列表</returns>
     Task<PagedResponseDto<QuartzNotification>> GetNotificationsAsync(
+        NotificationQueryDto queryDto,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// 获取通知消息列表（仅列表字段，不读取通知正文/错误信息等大字段）
+    /// </summary>
+    Task<PagedResponseDto<QuartzNotificationListItemDto>> GetNotificationListAsync(
         NotificationQueryDto queryDto,
         CancellationToken cancellationToken = default
     );

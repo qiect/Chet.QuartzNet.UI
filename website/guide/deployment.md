@@ -38,12 +38,8 @@ https://your-domain/quartz-ui
 1. 创建空数据库并授权；
 2. 安装对应 EFCore 扩展包；
 3. 配置连接字符串与 `DatabaseProvider`；
-4. 首次启动自动建表；
-5. 升级版本后如有结构变更，执行：
-
-```bash
-dotnet ef database update
-```
+4. 启动应用，由扩展包内置的 EF Core 迁移自动建表与升级；
+5. 升级版本后如包含结构变更，同步升级 EFCore 扩展包并重启即可应用迁移（无需手动执行 `dotnet ef database update`）。
 
 建议在生产升级前：
 
@@ -60,17 +56,14 @@ dotnet ef database update
 
 ## 5. 版本升级清单
 
-以 v2.8.1 为例：
+以 v2.8.2 为例：
 
 ```bash
 # 1. 更新主包
-dotnet add package Chet.QuartzNet.UI --version 2.8.1
+dotnet add package Chet.QuartzNet.UI --version 2.8.2
 
-# 2. 同步更新数据库扩展包
-dotnet add package Chet.QuartzNet.EFCore.MySQL --version 2.8.1
-
-# 3. 数据库结构升级
-dotnet ef database update
+# 2. 同步更新数据库扩展包（重启后自动应用迁移）
+dotnet add package Chet.QuartzNet.EFCore.MySQL --version 2.8.2
 ```
 
 升级前检查：

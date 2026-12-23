@@ -131,7 +131,7 @@ public class NotificationController : ControllerBase
     /// <returns>通知消息列表</returns>
     [HttpPost("GetNotifications")]
     public async Task<
-        ActionResult<ApiResponseDto<PagedResponseDto<QuartzNotificationDto>>>
+        ActionResult<ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>>
     > GetNotifications(
         [FromBody] NotificationQueryDto queryDto,
         CancellationToken cancellationToken = default
@@ -139,7 +139,18 @@ public class NotificationController : ControllerBase
     {
         try
         {
-            var result = await _jobService.GetNotificationsAsync(queryDto, cancellationToken);
+            var result = await _jobService.GetNotificationListAsync(
+                queryDto,
+                cancellationToken
+            );
+            // 存储层直接投影列表字段，通知正文/错误信息由详情接口 GetNotification 按需返回
+            var response = new ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>
+            {
+                Success = result.Success,
+                Message = result.Message,
+                ErrorCode = result.ErrorCode,
+                Data = result.Data,
+            };
             if (result.Success)
             {
                 _logger.LogSuccess("获取通知消息列表");
@@ -151,13 +162,13 @@ public class NotificationController : ControllerBase
                     $"获取通知消息列表失败, 原因: {result.Message}"
                 );
             }
-            return Ok(result);
+            return Ok(response);
         }
         catch (Exception ex)
         {
             _logger.LogFailure("获取通知消息列表", ex);
             return Ok(
-                ApiResponseDto<PagedResponseDto<QuartzNotificationDto>>.ErrorResponse(
+                ApiResponseDto<PagedResponseDto<QuartzNotificationListItemDto>>.ErrorResponse(
                     "获取通知消息列表失败: " + ex.Message
                 )
             );
